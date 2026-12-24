@@ -32,6 +32,7 @@ class Wbd3GameView(
     private val assets: DcrAndroidAssets,
     private val settings: AppSettings,
     private val onRequestPauseMenu: () -> Unit,
+    private val onRequestGameLibrary: () -> Unit,
     private val onRequestSettingsDialog: () -> Unit,
     private val onGameOverScoreQualified: (Int) -> Unit,
 ) : SurfaceView(context), SurfaceHolder.Callback, Runnable {
@@ -63,6 +64,7 @@ class Wbd3GameView(
     private var btnDuck = RectF()
     private var btnDrop = RectF()
     private var chipPause = RectF()
+    private var chipGames = RectF()
     private var chipMode = RectF()
     private var chipSettings = RectF()
 
@@ -190,6 +192,7 @@ class Wbd3GameView(
         val chipH = (h * 0.085f).coerceIn(36f, 58f)
         val chipW = (dropW * 0.92f).coerceIn(82f, 134f)
         chipPause = RectF(leftEdge, pad, leftEdge + chipW, pad + chipH)
+        chipGames = RectF(leftEdge, pad + chipH + pad * 0.5f, leftEdge + chipW, pad + chipH * 2f + pad * 0.5f)
         chipMode = RectF(rightEdge - chipW, pad, rightEdge, pad + chipH)
         chipSettings = RectF(rightEdge - chipW, pad + chipH + pad * 0.5f, rightEdge, pad + chipH * 2f + pad * 0.5f)
     }
@@ -365,6 +368,7 @@ class Wbd3GameView(
         // Utility chips
         val pauseLabel = if (frame.screen == GameScreen.PLAYING) (if (paused) "RESUME" else "PAUSE") else "MENU"
         drawButton(canvas, chipPause, pauseLabel, active = paused, accent = Color.rgb(65, 86, 120))
+        drawButton(canvas, chipGames, "GAMES", active = false, accent = Color.rgb(36, 132, 96))
         drawButton(canvas, chipMode, if (settings.dragMode) "DRAG" else "PAD", active = settings.dragMode, accent = Color.rgb(45, 115, 175))
         drawButton(canvas, chipSettings, "OPTS", active = false, accent = Color.rgb(95, 70, 140))
 
@@ -439,6 +443,12 @@ class Wbd3GameView(
                     clearInputs()
                     paused = true
                     onRequestPauseMenu()
+                    return true
+                }
+                if (chipGames.contains(x, y)) {
+                    clearInputs()
+                    paused = true
+                    onRequestGameLibrary()
                     return true
                 }
                 if (chipMode.contains(x, y)) {

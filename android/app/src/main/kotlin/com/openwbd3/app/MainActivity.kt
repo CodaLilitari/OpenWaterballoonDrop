@@ -38,16 +38,6 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun initialGameFile(): File? {
-        val last = GameVariant.values().firstOrNull { it.id == settings.lastGameId }
-        if (last != null) {
-            val f = dcrFileFor(last)
-            if (f.exists() && f.length() > 0L) return f
-        }
-        val order = listOf(GameVariant.WBD3, GameVariant.WBD4, GameVariant.WBD2)
-        return order.map { dcrFileFor(it) }.firstOrNull { it.exists() && it.length() > 0L }
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -55,12 +45,8 @@ class MainActivity : Activity() {
         settings = AppSettings(this)
         migrateLegacyWbd3File()
 
-        val bootFile = initialGameFile()
-        if (bootFile != null) {
-            tryStartGame(bootFile)
-        } else {
-            showSetupView(null)
-        }
+        // Always open the Trilogy Hub so WBD 2, 3, and 4 can be launched or imported directly.
+        showSetupView(null)
     }
 
     override fun onResume() {
@@ -110,6 +96,9 @@ class MainActivity : Activity() {
 
     private fun showSetupView(errorMessage: String?) {
         gameView = null
+        engine = null
+        assets?.release()
+        assets = null
         val scroll = ScrollView(this).apply {
             setBackgroundColor(Color.rgb(16, 22, 34))
             isFillViewport = true
@@ -117,40 +106,32 @@ class MainActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(56, 36, 56, 36)
+            setPadding(48, 28, 48, 28)
         }
 
         val title = TextView(this).apply {
             text = getString(R.string.setup_title)
-            textSize = 25f
+            textSize = 24f
             setTextColor(Color.rgb(110, 200, 255))
             gravity = Gravity.CENTER
         }
         val subtitle = TextView(this).apply {
             text = getString(R.string.setup_subtitle)
-            textSize = 14f
+            textSize = 13.5f
             setTextColor(Color.rgb(220, 230, 245))
             gravity = Gravity.CENTER
-            setPadding(0, 12, 0, 14)
-        }
-        val expected = TextView(this).apply {
-            text = getString(R.string.expected_hash)
-            textSize = 11.5f
-            setTextColor(Color.rgb(155, 175, 200))
-            gravity = Gravity.CENTER
-            setPadding(0, 0, 0, 18)
+            setPadding(0, 10, 0, 14)
         }
 
         root.addView(title)
         root.addView(subtitle)
-        root.addView(expected)
         if (!errorMessage.isNullOrBlank()) {
             val err = TextView(this).apply {
                 text = errorMessage
                 textSize = 13f
                 setTextColor(Color.rgb(255, 120, 120))
                 gravity = Gravity.CENTER
-                setPadding(0, 0, 0, 14)
+                setPadding(0, 0, 0, 12)
             }
             root.addView(err)
         }
@@ -158,25 +139,65 @@ class MainActivity : Activity() {
         val btnRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(0, 0, 0, 14)
+            setPadding(0, 6, 0, 14)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            )
         }
         for (variant in GameVariant.values()) {
             val file = dcrFileFor(variant)
             val ready = file.exists() && file.length() > 0L
-            val b = Button(this).apply {
-                text = if (ready) "Play ${variant.displayName.removePrefix("Waterballoon ")}" else "Import ${variant.defaultFilename}"
-                textSize = 13f
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setBackgroundColor(if (ready) Color.rgb(24, 58, 48) else Color.rgb(30, 38, 56))
+                setPadding(24, 18, 24, 18)
+                layoutParams = LinearLayout.LayoutParams(
+                    0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    1f,
+                ).apply { setMargins(10, 0, 10, 0) }
+            }
+            val nameTv = TextView(this).apply {
+                text = variant.displayName
+                textSize = 15f
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+            }
+            val statusTv = TextView(this).apply {
+                text = if (ready) "Ready (${file.length() / 1024} KB)" else "Not imported (${variant.defaultFilename})"
+                textSize = 11.5f
+                setTextColor(if (ready) Color.rgb(130, 245, 190) else Color.rgb(175, 190, 215))
+                gravity = Gravity.CENTER
+                setPadding(0, 4, 0, 12)
+            }
+            val actionBtn = Button(this).apply {
+                text = if (ready) "Play" else "Import .dcr"
+                textSize = 14f
                 setOnClickListener {
                     if (ready) tryStartGame(file) else openDcrPicker()
                 }
             }
-            btnRow.addView(b)
+            card.addView(nameTv)
+            card.addView(statusTv)
+            card.addView(actionBtn)
+            btnRow.addView(card)
         }
         root.addView(btnRow)
 
+        val expected = TextView(this).apply {
+            text = getString(R.string.expected_hash)
+            textSize = 11.5f
+            setTextColor(Color.rgb(155, 175, 200))
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, 10)
+        }
+        root.addView(expected)
+
         val pickBtn = Button(this).apply {
             text = getString(R.string.select_dcr)
-            textSize = 15f
+            textSize = 14f
             setOnClickListener { openDcrPicker() }
         }
         root.addView(pickBtn)
@@ -258,6 +279,7 @@ class MainActivity : Activity() {
             assets = newAssets,
             settings = settings,
             onRequestPauseMenu = { runOnUiThread { showPauseDialog() } },
+            onRequestGameLibrary = { runOnUiThread { showSetupView(null) } },
             onRequestSettingsDialog = { runOnUiThread { showSettingsDialog() } },
             onGameOverScoreQualified = { score -> promptHighScoreName(score) },
         )
