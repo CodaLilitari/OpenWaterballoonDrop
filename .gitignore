@@ -1,0 +1,39 @@
+# Never commit copyrighted game files or extracted retail assets
+*.dcr
+*.dir
+*.dxr
+*.cct
+*.cst
+*.cxt
+*.swf
+*.mp3
+*.wav
+*.aif
+*.aiff
+extracted/
+local-assets/
+dist/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+
+# Android / Gradle
+android/.gradle/
+android/build/
+android/*/build/
+android/local.properties
+android/.idea/
+*.apk
+*.aab
+*.keystore
+*.jks
+*.iml
+
+# OS / editors
+.DS_Store
+Thumbs.db
+*.swp
+*~

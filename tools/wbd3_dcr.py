@@ -1,0 +1,874 @@
+#!/usr/bin/env python3
+"""Clean-room Macromedia Director 6 (.dcr) parser, verifier, and extractor
+for OpenWaterballoonDrop3.
+
+Zero external dependencies (Python 3.10+ stdlib only; writes valid RGBA PNGs
+directly with zlib/struct and raw MP3s by stripping the 40-byte SWA header).
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import struct
+import sys
+import zlib
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+
+KNOWN_SHA256 = "2ce532c96ac7f11594150c041a221a42953e2b2edc4f9a7e1f9358ae5e2e26e7"
+KNOWN_SIZE = 495470
+
+# Standard Macintosh 8-bit system palette fallback (used only if a bitmap
+# references a built-in palette instead of CLUT #316).
+def _mac_system_palette() -> List[Tuple[int, int, int]]:
+    pal: List[Tuple[int, int, int]] = []
+    steps = (255, 204, 153, 102, 51, 0)
+    for r in steps:
+        for g in steps:
+            for b in steps:
+                pal.append((r, g, b))
+    # Remaining 40 ramp entries ending with black at index 255.
+    while len(pal) < 255:
+        v = max(0, 255 - (len(pal) - 216) * 6)
+        pal.append((v, v, v))
+    pal.append((0, 0, 0))
+    return pal[:256]
+
+
+MAC_SYSTEM_PALETTE = _mac_system_palette()
+
+
+def read_varint(buf: bytes, pos: int) -> Tuple[int, int]:
+    val = 0
+    while True:
+        b = buf[pos]
+        pos += 1
+        val = (val << 7) | (b & 0x7F)
+        if not (b & 0x80):
+            return val, pos
+
+
+def decode_packbits(src: bytes, expected_len: int) -> bytes:
+    if len(src) == expected_len:
+        return src
+    out = bytearray()
+    i = 0
+    n_src = len(src)
+    while i < n_src and len(out) < expected_len:
+        ctrl = src[i]
+        i += 1
+        if ctrl >= 128:
+            ctrl -= 256
+        if ctrl >= 0:
+            count = ctrl + 1
+            out.extend(src[i : i + count])
+            i += count
+        elif ctrl != -128:
+            count = 1 - ctrl
+            if i < n_src:
+                out.extend(bytes([src[i]]) * count)
+            i += 1
+    if len(out) < expected_len:
+        out.extend(bytes(expected_len - len(out)))
+    return bytes(out[:expected_len])
+
+
+def encode_png_rgba(width: int, height: int, rgba: bytes) -> bytes:
+    """Minimal stdlib PNG encoder (RGBA8) so verification needs zero deps."""
+    assert len(rgba) == width * height * 4
+    stride = width * 4
+    raw = bytearray()
+    for y in range(height):
+        raw.append(0)  # Filter type 0 (None)
+        raw.extend(rgba[y * stride : (y + 1) * stride])
+
+    def chunk(tag: bytes, payload: bytes) -> bytes:
+        crc = zlib.crc32(tag + payload) & 0xFFFFFFFF
+        return struct.pack(">I", len(payload)) + tag + payload + struct.pack(">I", crc)
+
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", ihdr)
+        + chunk(b"IDAT", zlib.compress(bytes(raw), 6))
+        + chunk(b"IEND", b"")
+    )
+
+
+@dataclass
+class ResourceEntry:
+    rid: int
+    offset: int
+    comp_size: int
+    uncomp_size: int
+    comp_type: int
+    tag: str
+
+
+@dataclass
+class BitmapInfo:
+    member_num: int
+    name: str
+    width: int
+    height: int
+    reg_x: int
+    reg_y: int
+    bpp: int
+    pitch: int
+    palette_id: int
+    bitd_rid: int
+
+
+@dataclass
+class RichTextInfo:
+    member_num: int
+    name: str
+    text: str
+    width: int
+    height: int
+    bpp: int
+    fg_rgb: Tuple[int, int, int]
+    rte2_rid: int
+
+
+@dataclass
+class SoundInfo:
+    member_num: int
+    name: str
+    snd_rid: int
+    comp_type: int
+    comp_size: int
+    uncomp_size: int
+
+
+@dataclass
+class ScoreSprite:
+    channel: int
+    sprite_type: int
+    ink: int
+    fg: int
+    bg: int
+    member_num: int
+    loc_h: int
+    loc_v: int
+    width: int
+    height: int
+
+
+@dataclass
+class LevelWave:
+    target_type: str
+    difficulty: int
+
+
+@dataclass
+class LevelDef:
+    activity_id: int
+    title: str
+    max_targets: int
+    projectile_type: str
+    time_limit_sec: int
+    waves: List[LevelWave] = field(default_factory=list)
+
+
+@dataclass
+class ButtonDef:
+    left: int
+    top: int
+    right: int
+    bottom: int
+    cast_name: str
+    loc_h: int
+    loc_v: int
+    state: str
+    event_code: str
+    event_arg: int
+    key_equiv: str
+
+
+@dataclass
+class ActivityDef:
+    activity_id: int
+    kind: str
+    frame_label: str
+    buttons: List[ButtonDef]
+    title: str
+    body_lines: List[str]
+
+
+class DcrArchive:
+    """Clean-room reader for Macromedia Director 6 Afterburner (.dcr) files."""
+
+    def __init__(self, data: bytes):
+        self.data = data
+        self.sha256 = hashlib.sha256(data).hexdigest()
+        self.size = len(data)
+        self.dir_version = 0
+        self.stage_width = 384
+        self.stage_height = 264
+        self.frame_rate = 15
+        self.compression_types: List[Tuple[str, str]] = []
+        self.entries: Dict[int, ResourceEntry] = {}
+        self.fgei_start: int = 0
+        self.ils_chunks: Dict[int, bytes] = {}
+        self.member_to_cast: Dict[int, int] = {}
+        self.key_map: Dict[Tuple[int, str], int] = {}
+        self.member_names: Dict[int, str] = {}
+        self.member_types: Dict[int, int] = {}
+        self.name_to_member: Dict[str, int] = {}
+        self.palettes: Dict[int, List[Tuple[int, int, int]]] = {}
+        self.bitmaps: Dict[int, BitmapInfo] = {}
+        self.richtexts: Dict[int, RichTextInfo] = {}
+        self.texts: Dict[int, str] = {}
+        self.sounds: Dict[int, SoundInfo] = {}
+        self.labels: Dict[str, int] = {}
+        self.frame_sprites: Dict[int, List[ScoreSprite]] = {}
+        self._parse()
+
+    @classmethod
+    def from_file(cls, path: str | Path) -> "DcrArchive":
+        return cls(Path(path).read_bytes())
+
+    def _parse(self) -> None:
+        if len(self.data) < 12:
+            raise ValueError("File too small to be a Director DCR archive")
+        magic, _total_len, codec = struct.unpack(">4sI4s", self.data[:12])
+        if magic != b"RIFX" or codec != b"FGDM":
+            raise ValueError(f"Expected big-endian RIFX/FGDM Afterburner movie, got {magic!r}/{codec!r}")
+
+        pos = 12
+        top_chunks: Dict[bytes, bytes] = {}
+        while pos < len(self.data):
+            tag = self.data[pos : pos + 4]
+            pos += 4
+            clen, pos = read_varint(self.data, pos)
+            if tag == b"FGEI":
+                self.fgei_start = pos
+                break
+            top_chunks[tag] = self.data[pos : pos + clen]
+            pos += clen
+
+        if b"Fver" in top_chunks:
+            fver = top_chunks[b"Fver"]
+            p0 = 0
+            ver, p0 = read_varint(fver, p0)
+            if ver >= 0x401 and p0 < len(fver):
+                _imap_ver, p0 = read_varint(fver, p0)
+                self.dir_version, p0 = read_varint(fver, p0)
+
+        if b"Fcdr" in top_chunks:
+            fcdr = zlib.decompress(top_chunks[b"Fcdr"])
+            cnt = struct.unpack(">H", fcdr[:2])[0]
+            cpos = 2
+            guids = []
+            for _ in range(cnt):
+                guids.append(fcdr[cpos : cpos + 16].hex())
+                cpos += 16
+            for g in guids:
+                end = fcdr.index(b"\x00", cpos)
+                desc = fcdr[cpos:end].decode("latin1", errors="replace")
+                cpos = end + 1
+                self.compression_types.append((g, desc))
+
+        abmp_raw = top_chunks[b"ABMP"]
+        p0 = 0
+        _comp_type, p0 = read_varint(abmp_raw, p0)
+        _uncomp_len, p0 = read_varint(abmp_raw, p0)
+        abmp = zlib.decompress(abmp_raw[p0:])
+        p0 = 0
+        _u1, p0 = read_varint(abmp, p0)
+        _u2, p0 = read_varint(abmp, p0)
+        res_count, p0 = read_varint(abmp, p0)
+        for _ in range(res_count):
+            rid, p0 = read_varint(abmp, p0)
+            offset, p0 = read_varint(abmp, p0)
+            comp_sz, p0 = read_varint(abmp, p0)
+            uncomp_sz, p0 = read_varint(abmp, p0)
+            ctype, p0 = read_varint(abmp, p0)
+            rtag = abmp[p0 : p0 + 4].decode("latin1")
+            p0 += 4
+            self.entries[rid] = ResourceEntry(rid, offset, comp_sz, uncomp_sz, ctype, rtag)
+
+        # Unpack Initial Load Segment (ILS , rid 2)
+        ils_ent = next((e for e in self.entries.values() if e.tag == "ILS "), None)
+        if ils_ent is not None:
+            raw_ils = self.data[self.fgei_start + ils_ent.offset : self.fgei_start + ils_ent.offset + ils_ent.comp_size]
+            ils = zlib.decompress(raw_ils)
+            p0 = 0
+            while p0 < len(ils):
+                rid, p0 = read_varint(ils, p0)
+                usz = self.entries[rid].uncomp_size
+                self.ils_chunks[rid] = ils[p0 : p0 + usz]
+                p0 += usz
+
+        self._parse_drcf()
+        self._parse_key_and_cast()
+        self._parse_labels()
+        self._parse_score()
+
+    def get_chunk(self, rid: int) -> bytes:
+        ent = self.entries[rid]
+        if ent.offset == 0xFFFFFFFF:
+            return self.ils_chunks[rid]
+        raw = self.data[self.fgei_start + ent.offset : self.fgei_start + ent.offset + ent.comp_size]
+        if ent.comp_type == 0 and ent.comp_size != ent.uncomp_size:
+            return zlib.decompress(raw)
+        return raw
+
+    def _find_first(self, tag: str) -> Optional[int]:
+        for rid, ent in self.entries.items():
+            if ent.tag == tag:
+                return rid
+        return None
+
+    def _parse_drcf(self) -> None:
+        rid = self._find_first("DRCF")
+        if rid is None:
+            return
+        b = self.get_chunk(rid)
+        if len(b) >= 56:
+            _sz, _ver, top, left, bottom, right = struct.unpack(">HHhhhh", b[:12])
+            self.stage_width = right - left
+            self.stage_height = bottom - top
+            self.frame_rate = struct.unpack(">H", b[54:56])[0]
+
+    def _parse_key_and_cast(self) -> None:
+        key_rid = self._find_first("KEY*")
+        if key_rid is not None:
+            kb = self.get_chunk(key_rid)
+            entry_sz, _e2, _cap, used = struct.unpack(">HHII", kb[:12])
+            for i in range(used):
+                off = 12 + i * entry_sz
+                sec_id, cast_id, tag = struct.unpack(">II4s", kb[off : off + 12])
+                self.key_map[(cast_id, tag.decode("latin1"))] = sec_id
+
+        cas_rid = self._find_first("CAS*")
+        if cas_rid is None:
+            return
+        cb = self.get_chunk(cas_rid)
+        for i in range(len(cb) // 4):
+            crid = struct.unpack(">I", cb[i * 4 : i * 4 + 4])[0]
+            if crid != 0:
+                self.member_to_cast[i + 1] = crid
+
+        for mnum, crid in sorted(self.member_to_cast.items()):
+            raw = self.get_chunk(crid)
+            if len(raw) < 12:
+                continue
+            ctype, info_len, spec_len = struct.unpack(">III", raw[:12])
+            info = raw[12 : 12 + info_len]
+            spec = raw[12 + info_len : 12 + info_len + spec_len]
+            name = self._parse_cast_name(info)
+            self.member_types[mnum] = ctype
+            self.member_names[mnum] = name
+            if name and name.lower() not in self.name_to_member:
+                self.name_to_member[name.lower()] = mnum
+
+            if ctype == 4:  # CLUT
+                clut_rid = self.key_map.get((crid, "CLUT"))
+                if clut_rid is not None:
+                    clut_b = self.get_chunk(clut_rid)
+                    pal: List[Tuple[int, int, int]] = []
+                    for idx in range(len(clut_b) // 6):
+                        r, g, b = struct.unpack(">HHH", clut_b[idx * 6 : idx * 6 + 6])
+                        pal.append((r >> 8, g >> 8, b >> 8))
+                    self.palettes[mnum] = pal
+            elif ctype == 1:  # Bitmap
+                bitd_rid = self.key_map.get((crid, "BITD"))
+                if bitd_rid is not None and spec_len >= 22:
+                    pitch_raw, top, left, bottom, right = struct.unpack(">Hhhhh", spec[:10])
+                    reg_y, reg_x = struct.unpack(">hh", spec[18:22])
+                    bpp = struct.unpack(">H", spec[22:24])[0] if spec_len >= 24 else 1
+                    pal_id = struct.unpack(">h", spec[26:28])[0] if spec_len >= 28 else 0
+                    self.bitmaps[mnum] = BitmapInfo(
+                        member_num=mnum,
+                        name=name,
+                        width=right - left,
+                        height=bottom - top,
+                        reg_x=reg_x - left,
+                        reg_y=reg_y - top,
+                        bpp=bpp,
+                        pitch=pitch_raw & 0x7FFF,
+                        palette_id=pal_id,
+                        bitd_rid=bitd_rid,
+                    )
+            elif ctype == 3:  # Text field (STXT)
+                stxt_rid = self.key_map.get((crid, "STXT"))
+                if stxt_rid is not None:
+                    sb = self.get_chunk(stxt_rid)
+                    if len(sb) >= 12:
+                        hdr_len, txt_len, _fmt_len = struct.unpack(">III", sb[:12])
+                        if hdr_len + txt_len <= len(sb):
+                            self.texts[mnum] = sb[hdr_len : hdr_len + txt_len].decode("mac_roman", errors="replace")
+            elif ctype == 12:  # RichText (RTE1 + RTE2)
+                r1_rid = self.key_map.get((crid, "RTE1"))
+                r2_rid = self.key_map.get((crid, "RTE2"))
+                txt = self.get_chunk(r1_rid).decode("mac_roman", errors="replace") if r1_rid else ""
+                fg_rgb = (255, 255, 153)
+                if spec_len >= 28:
+                    fg_rgb = (spec[25], spec[26], spec[27])
+                if r2_rid is not None:
+                    r2 = self.get_chunk(r2_rid)
+                    if len(r2) >= 6:
+                        w, h, bpp = struct.unpack(">HHH", r2[:6])
+                        self.richtexts[mnum] = RichTextInfo(mnum, name, txt, w, h, bpp, fg_rgb, r2_rid)
+            elif ctype == 6:  # Sound (snd )
+                snd_rid = self.key_map.get((crid, "snd "))
+                if snd_rid is not None:
+                    ent = self.entries[snd_rid]
+                    self.sounds[mnum] = SoundInfo(
+                        member_num=mnum,
+                        name=name,
+                        snd_rid=snd_rid,
+                        comp_type=ent.comp_type,
+                        comp_size=ent.comp_size,
+                        uncomp_size=ent.uncomp_size,
+                    )
+
+    @staticmethod
+    def _parse_cast_name(info: bytes) -> str:
+        if len(info) < 20:
+            return ""
+        data_off = struct.unpack(">I", info[:4])[0]
+        if data_off + 2 > len(info):
+            return ""
+        cnt = struct.unpack(">H", info[data_off : data_off + 2])[0]
+        if cnt < 2 or data_off + 2 + (cnt + 1) * 4 > len(info):
+            return ""
+        offs = [struct.unpack(">I", info[data_off + 2 + j * 4 : data_off + 6 + j * 4])[0] for j in range(cnt + 1)]
+        base_off = data_off + 2 + (cnt + 1) * 4
+        if offs[2] > offs[1] and base_off + offs[2] <= len(info):
+            raw = info[base_off + offs[1] : base_off + offs[2]]
+            if raw:
+                return raw[1 : 1 + raw[0]].decode("mac_roman", errors="replace")
+        return ""
+
+    def _parse_labels(self) -> None:
+        rid = self._find_first("VWLB")
+        if rid is None:
+            return
+        b = self.get_chunk(rid)
+        cnt = struct.unpack(">H", b[:2])[0]
+        p_tbl = 2
+        p_str = 2 + (cnt + 1) * 4
+        recs = [struct.unpack(">HH", b[p_tbl + i * 4 : p_tbl + (i + 1) * 4]) for i in range(cnt + 1)]
+        for i in range(cnt):
+            frame, soff = recs[i]
+            _, eoff = recs[i + 1]
+            self.labels[b[p_str + soff : p_str + eoff].decode("latin1", errors="replace")] = frame
+
+    def _parse_score(self) -> None:
+        rid = self._find_first("VWSC")
+        if rid is None:
+            return
+        vwsc = self.get_chunk(rid)
+        if len(vwsc) < 24:
+            return
+        _total_sz, _hdr_type, _off_off, ent_cnt, _ec1, _eds = struct.unpack(">IiIIII", vwsc[:24])
+        offs = [struct.unpack(">I", vwsc[24 + i * 4 : 28 + i * 4])[0] for i in range(ent_cnt + 1)]
+        data_base = 24 + (ent_cnt + 1) * 4
+        s0 = vwsc[data_base + offs[0] : data_base + offs[1]]
+        if len(s0) < 18:
+            return
+        _actual_sz, s0_hdr_sz, _fc, _fver, rec_sz, num_chans = struct.unpack(">IIIHHH", s0[:18])
+        buf = bytearray(rec_sz * (num_chans + 12))
+        p1 = s0_hdr_sz
+        fnum = 0
+        labeled_frames = set(self.labels.values())
+        while p1 + 2 <= len(s0):
+            flen = struct.unpack(">H", s0[p1 : p1 + 2])[0]
+            if flen == 0:
+                break
+            fend = p1 + flen
+            p1 += 2
+            fnum += 1
+            while p1 + 4 <= fend:
+                dlen, doff = struct.unpack(">HH", s0[p1 : p1 + 4])
+                p1 += 4
+                if doff + dlen <= len(buf):
+                    buf[doff : doff + dlen] = s0[p1 : p1 + dlen]
+                p1 += dlen
+            p1 = fend
+            if fnum in labeled_frames:
+                sprites: List[ScoreSprite] = []
+                for ch in range(6, num_chans):
+                    rec = buf[ch * rec_sz : (ch + 1) * rec_sz]
+                    if not any(rec):
+                        continue
+                    stype, ink, fg, bg, _clib, mnum, _u8, _u10, loc_v, loc_h, h, w = struct.unpack(
+                        ">BBBBHHHHhhHH", rec[:20]
+                    )
+                    if mnum != 0:
+                        sprites.append(ScoreSprite(ch - 5, stype, ink & 0x3F, fg, bg, mnum, loc_h, loc_v, w, h))
+                self.frame_sprites[fnum] = sprites
+
+    def decode_bitmap_rgba(self, member_num: int, transparent_bg: bool = False) -> Tuple[int, int, bytes]:
+        info = self.bitmaps[member_num]
+        raw = decode_packbits(self.get_chunk(info.bitd_rid), info.pitch * info.height)
+        w, h = info.width, info.height
+        rgba = bytearray(w * h * 4)
+
+        if info.bpp == 8:
+            pal = self.palettes.get(info.palette_id, MAC_SYSTEM_PALETTE)
+            for y in range(h):
+                row_off = y * info.pitch
+                dst_off = y * w * 4
+                for x in range(w):
+                    idx = raw[row_off + x]
+                    r, g, b = pal[idx] if idx < len(pal) else (0, 0, 0)
+                    a = 0 if (transparent_bg and idx == 0) else 255
+                    rgba[dst_off + x * 4 : dst_off + x * 4 + 4] = bytes((r, g, b, a))
+        elif info.bpp == 16:
+            half = info.pitch // 2
+            for y in range(h):
+                row = raw[y * info.pitch : (y + 1) * info.pitch]
+                dst_off = y * w * 4
+                for x in range(w):
+                    px = ((row[x] << 8) | row[half + x]) & 0x7FFF
+                    r = ((px >> 10) & 0x1F) * 255 // 31
+                    g = ((px >> 5) & 0x1F) * 255 // 31
+                    b = (px & 0x1F) * 255 // 31
+                    a = 0 if (transparent_bg and px == 0x7FFF) else 255
+                    rgba[dst_off + x * 4 : dst_off + x * 4 + 4] = bytes((r, g, b, a))
+        elif info.bpp == 1:
+            for y in range(h):
+                row_off = y * info.pitch
+                dst_off = y * w * 4
+                for x in range(w):
+                    bit = (raw[row_off + (x >> 3)] >> (7 - (x & 7))) & 1
+                    if bit:
+                        rgba[dst_off + x * 4 : dst_off + x * 4 + 4] = b"\x00\x00\x00\xff"
+                    else:
+                        a = 0 if transparent_bg else 255
+                        rgba[dst_off + x * 4 : dst_off + x * 4 + 4] = bytes((255, 255, 255, a))
+        else:
+            raise ValueError(f"Unsupported bitmap depth {info.bpp} for member #{member_num}")
+
+        return w, h, bytes(rgba)
+
+    def decode_richtext_rgba(self, member_num: int, fg_override: Optional[Tuple[int, int, int]] = None) -> Tuple[int, int, bytes]:
+        rt = self.richtexts[member_num]
+        r2 = self.get_chunk(rt.rte2_rid)
+        w, h, _bpp = struct.unpack(">HHH", r2[:6])
+        fr, fg, fb = fg_override if fg_override is not None else rt.fg_rgb
+        rgba = bytearray(w * h * 4)
+        pos = 6
+        for y in range(h):
+            x = 0
+            while pos + 2 <= len(r2):
+                val = r2[pos]
+                cnt = r2[pos + 1]
+                pos += 2
+                if val == 0 and cnt == 0:
+                    break
+                alpha = min(255, val * 17)
+                if alpha > 0:
+                    for _ in range(cnt):
+                        if x < w:
+                            off = (y * w + x) * 4
+                            rgba[off : off + 4] = bytes((fr, fg, fb, alpha))
+                        x += 1
+                else:
+                    x += cnt
+        return w, h, bytes(rgba)
+
+    def extract_sound_mp3(self, member_num: int) -> bytes:
+        sinfo = self.sounds[member_num]
+        raw = self.get_chunk(sinfo.snd_rid)
+        if not raw:
+            return b""
+        # Macromedia SWA header is 40 bytes followed by MPEG-2 Layer III sync (0xFF 0xF3/0xFB).
+        for i in range(min(128, len(raw) - 1)):
+            if raw[i] == 0xFF and (raw[i + 1] & 0xE0) == 0xE0:
+                return raw[i:]
+        return raw
+
+    def parse_activity_db(self) -> Tuple[Dict[int, ActivityDef], List[LevelDef]]:
+        mnum = self.name_to_member.get("main activity db")
+        if mnum is None or mnum not in self.texts:
+            raise ValueError("Main Activity DB STXT cast member not found")
+        return parse_main_activity_db(self.texts[mnum])
+
+    def composite_frame_rgba(self, frame_label: str) -> bytes:
+        """Render a labeled Director frame to 384x264 RGBA for visual verification."""
+        if frame_label not in self.labels:
+            raise KeyError(f"Unknown frame label {frame_label!r}")
+        fnum = self.labels[frame_label]
+        w, h = self.stage_width, self.stage_height
+        canvas = bytearray(w * h * 4)
+        for i in range(0, len(canvas), 4):
+            canvas[i : i + 4] = b"\x00\x00\x00\xff"
+
+        for sp in self.frame_sprites.get(fnum, []):
+            if sp.loc_h < -500 or sp.loc_v < -500:
+                continue
+            transparent = sp.ink == 36
+            if sp.member_num in self.bitmaps:
+                bm = self.bitmaps[sp.member_num]
+                sw, sh, src = self.decode_bitmap_rgba(sp.member_num, transparent_bg=transparent)
+                x0 = sp.loc_h - bm.reg_x
+                y0 = sp.loc_v - bm.reg_y
+            elif sp.member_num in self.richtexts:
+                sw, sh, src = self.decode_richtext_rgba(sp.member_num)
+                x0 = sp.loc_h
+                y0 = sp.loc_v
+            else:
+                continue
+            _alpha_blit(canvas, w, h, src, sw, sh, x0, y0)
+        return bytes(canvas)
+
+
+def _alpha_blit(dst: bytearray, dw: int, dh: int, src: bytes, sw: int, sh: int, x0: int, y0: int) -> None:
+    for sy in range(sh):
+        dy = y0 + sy
+        if dy < 0 or dy >= dh:
+            continue
+        for sx in range(sw):
+            dx = x0 + sx
+            if dx < 0 or dx >= dw:
+                continue
+            soff = (sy * sw + sx) * 4
+            sa = src[soff + 3]
+            if sa == 0:
+                continue
+            doff = (dy * dw + dx) * 4
+            if sa == 255:
+                dst[doff : doff + 4] = src[soff : soff + 4]
+            else:
+                inv = 255 - sa
+                dst[doff] = (src[soff] * sa + dst[doff] * inv) // 255
+                dst[doff + 1] = (src[soff + 1] * sa + dst[doff + 1] * inv) // 255
+                dst[doff + 2] = (src[soff + 2] * sa + dst[doff + 2] * inv) // 255
+                dst[doff + 3] = 255
+
+
+def parse_main_activity_db(raw_text: str) -> Tuple[Dict[int, ActivityDef], List[LevelDef]]:
+    lines = [ln.strip() for ln in raw_text.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
+    idx = 0
+    while idx < len(lines) and not lines[idx].startswith("~"):
+        idx += 1
+
+    activities: Dict[int, ActivityDef] = {}
+    levels: List[LevelDef] = []
+
+    while idx < len(lines):
+        if lines[idx].startswith("^"):
+            break
+        if not lines[idx].startswith("~"):
+            idx += 1
+            continue
+        idx += 1
+        if idx >= len(lines):
+            break
+        header_parts = [p.strip() for p in lines[idx].split(",")]
+        act_id = int(header_parts[0])
+        kind = header_parts[1].lstrip("#").upper()
+        idx += 1
+
+        spec_lines: List[str] = []
+        while idx < len(lines) and not lines[idx].upper().startswith("#BUTTON"):
+            spec_lines.append(lines[idx])
+            idx += 1
+        frame_label = spec_lines[0] if spec_lines else ""
+
+        buttons: List[ButtonDef] = []
+        while idx < len(lines) and lines[idx].upper().startswith("#BUTTON"):
+            parts = [p.strip() for p in lines[idx].split(",")]
+            if len(parts) >= 13:
+                buttons.append(
+                    ButtonDef(
+                        left=int(parts[2]),
+                        top=int(parts[3]),
+                        right=int(parts[4]),
+                        bottom=int(parts[5]),
+                        cast_name=parts[6],
+                        loc_h=int(parts[7]),
+                        loc_v=int(parts[8]),
+                        state=parts[9].lstrip("#").upper(),
+                        event_code=parts[10].lstrip("#"),
+                        event_arg=int(parts[11]) if re.fullmatch(r"-?\d+", parts[11]) else 0,
+                        key_equiv=parts[12].lstrip("#").upper(),
+                    )
+                )
+            idx += 1
+
+        title = lines[idx] if idx < len(lines) else ""
+        idx += 1
+
+        body: List[str] = []
+        while idx < len(lines) and not lines[idx].startswith("~") and not lines[idx].startswith("^"):
+            if lines[idx]:
+                body.append(lines[idx])
+            idx += 1
+
+        act = ActivityDef(act_id, kind, frame_label, buttons, title, body)
+        activities[act_id] = act
+
+        if kind == "ROOFBOMBER" and body:
+            meta = [p.strip() for p in body[0].split(",")]
+            waves: List[LevelWave] = []
+            for wline in body[1:]:
+                wp = [p.strip() for p in wline.split(",")]
+                if len(wp) >= 2:
+                    waves.append(LevelWave(wp[0].lstrip("#"), int(wp[1])))
+            levels.append(
+                LevelDef(
+                    activity_id=act_id,
+                    title=title,
+                    max_targets=int(meta[0]),
+                    projectile_type=meta[1].lstrip("#").upper(),
+                    time_limit_sec=int(meta[2]),
+                    waves=waves,
+                )
+            )
+
+    return activities, levels
+
+
+def cmd_inspect(dcr_path: str) -> int:
+    arc = DcrArchive.from_file(dcr_path)
+    activities, levels = arc.parse_activity_db()
+    summary = {
+        "file": str(dcr_path),
+        "size_bytes": arc.size,
+        "sha256": arc.sha256,
+        "matches_known_retail": arc.sha256 == KNOWN_SHA256 and arc.size == KNOWN_SIZE,
+        "director_version": arc.dir_version,
+        "stage": f"{arc.stage_width}x{arc.stage_height}",
+        "frame_rate_fps": arc.frame_rate,
+        "abmp_resources": len(arc.entries),
+        "occupied_cast_members": len(arc.member_to_cast),
+        "bitmaps": len(arc.bitmaps),
+        "palettes": len(arc.palettes),
+        "richtexts": len(arc.richtexts),
+        "text_fields": len(arc.texts),
+        "sounds": len(arc.sounds),
+        "frame_labels": len(arc.labels),
+        "activities": len(activities),
+        "levels": [
+            {
+                "level": i + 1,
+                "activity_id": lv.activity_id,
+                "ammo_type": lv.projectile_type,
+                "max_targets": lv.max_targets,
+                "time_limit_sec": lv.time_limit_sec,
+                "waves": len(lv.waves),
+            }
+            for i, lv in enumerate(levels)
+        ],
+    }
+    print(json.dumps(summary, indent=2))
+    return 0
+
+
+def cmd_verify(dcr_path: str) -> int:
+    arc = DcrArchive.from_file(dcr_path)
+    errors: List[str] = []
+    if arc.sha256 != KNOWN_SHA256:
+        errors.append(f"SHA-256 mismatch: got {arc.sha256}, expected {KNOWN_SHA256}")
+    if (arc.stage_width, arc.stage_height, arc.frame_rate) != (384, 264, 15):
+        errors.append(f"Unexpected DRCF geometry/tempo: {arc.stage_width}x{arc.stage_height}@{arc.frame_rate}")
+
+    # Decode every single bitmap, richtext, and MP3 sound to verify zero failures.
+    bm_ok = 0
+    for mnum in sorted(arc.bitmaps):
+        w, h, rgba = arc.decode_bitmap_rgba(mnum, transparent_bg=True)
+        if w <= 0 or h <= 0 or len(rgba) != w * h * 4:
+            errors.append(f"Bitmap #{mnum} invalid dimensions {w}x{h}")
+        bm_ok += 1
+
+    rt_ok = 0
+    for mnum in sorted(arc.richtexts):
+        w, h, rgba = arc.decode_richtext_rgba(mnum)
+        if len(rgba) != w * h * 4:
+            errors.append(f"RichText #{mnum} invalid dimensions {w}x{h}")
+        rt_ok += 1
+
+    mp3_ok = 0
+    for mnum in sorted(arc.sounds):
+        mp3 = arc.extract_sound_mp3(mnum)
+        if len(mp3) < 4 or mp3[0] != 0xFF or (mp3[1] & 0xE0) != 0xE0:
+            errors.append(f"Sound #{mnum} ({arc.sounds[mnum].name!r}) missing MPEG audio sync header")
+        mp3_ok += 1
+
+    activities, levels = arc.parse_activity_db()
+    if len(levels) != 10:
+        errors.append(f"Expected 10 levels in Main Activity DB, got {len(levels)}")
+
+    print(
+        f"Verified {dcr_path}: bitmaps={bm_ok}, richtexts={rt_ok}, "
+        f"mp3_sounds={mp3_ok}, activities={len(activities)}, levels={len(levels)}"
+    )
+    if errors:
+        for e in errors:
+            print("ERROR:", e, file=sys.stderr)
+        return 1
+    print("ALL CHECKS PASSED")
+    return 0
+
+
+def cmd_extract(dcr_path: str, out_dir: str, render_frames: bool = False) -> int:
+    arc = DcrArchive.from_file(dcr_path)
+    out = Path(out_dir)
+    (out / "bitmaps").mkdir(parents=True, exist_ok=True)
+    (out / "richtext").mkdir(parents=True, exist_ok=True)
+    (out / "sounds").mkdir(parents=True, exist_ok=True)
+
+    for mnum, info in sorted(arc.bitmaps.items()):
+        w, h, rgba = arc.decode_bitmap_rgba(mnum, transparent_bg=(info.name.lower() != "background"))
+        safe = re.sub(r"[^a-zA-Z0-9._-]+", "_", info.name).strip("_") or "unnamed"
+        (out / "bitmaps" / f"{mnum:03d}_{safe}.png").write_bytes(encode_png_rgba(w, h, rgba))
+
+    for mnum, info in sorted(arc.richtexts.items()):
+        w, h, rgba = arc.decode_richtext_rgba(mnum)
+        if w > 0 and h > 0:
+            (out / "richtext" / f"{mnum:03d}.png").write_bytes(encode_png_rgba(w, h, rgba))
+
+    for mnum, info in sorted(arc.sounds.items()):
+        mp3 = arc.extract_sound_mp3(mnum)
+        safe = re.sub(r"[^a-zA-Z0-9._-]+", "_", info.name).strip("_") or "sound"
+        (out / "sounds" / f"{mnum:03d}_{safe}.mp3").write_bytes(mp3)
+
+    if render_frames:
+        (out / "frames").mkdir(parents=True, exist_ok=True)
+        for lbl in ("SplashScreen", "StartScreen", "RoofBomber1", "RoofTally", "GameOver", "Rules0", "Rules13"):
+            if lbl in arc.labels:
+                rgba = arc.composite_frame_rgba(lbl)
+                (out / "frames" / f"{lbl}.png").write_bytes(encode_png_rgba(arc.stage_width, arc.stage_height, rgba))
+
+    print(
+        f"Extracted {len(arc.bitmaps)} bitmaps, {len(arc.richtexts)} richtexts, "
+        f"{len(arc.sounds)} MP3 sounds to {out}"
+    )
+    return 0
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description="OpenWaterballoonDrop3 Director 6 (.dcr) tool")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    p_ins = sub.add_parser("inspect", help="Print JSON summary of a waterballoon3.dcr file")
+    p_ins.add_argument("dcr")
+    p_ver = sub.add_parser("verify", help="Verify hash and decode every bitmap, RTE2, and MP3 sound")
+    p_ver.add_argument("dcr")
+    p_ext = sub.add_parser("extract", help="Extract decoded PNGs and MP3s outside Git")
+    p_ext.add_argument("dcr")
+    p_ext.add_argument("out_dir")
+    p_ext.add_argument("--render-frames", action="store_true", help="Also composite key stage screens to PNG")
+
+    args = parser.parse_args(argv)
+    if args.cmd == "inspect":
+        return cmd_inspect(args.dcr)
+    if args.cmd == "verify":
+        return cmd_verify(args.dcr)
+    if args.cmd == "extract":
+        return cmd_extract(args.dcr, args.out_dir, render_frames=args.render_frames)
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

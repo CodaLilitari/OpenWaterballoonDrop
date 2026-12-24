@@ -1,0 +1,69 @@
+{
+  "schema": "openwbd3-known-files-v1",
+  "primary_target": {
+    "title": "Waterballoon Drop 3",
+    "alternate_title": "Action: Waterballoon Drop 3",
+    "developer": "3D Joe (http://www.3djoe.com/)",
+    "publisher": "Shockwave.com",
+    "production_date": "1999-07-28",
+    "last_modified_on_portal": "2000-06-29",
+    "flashpoint_id": "5010aa12-85aa-4912-8870-05358226749e",
+    "original_url": "http://www.shockwave.com/content/waterballoondrop3/sis/waterballoon3.dcr",
+    "filename": "waterballoon3.dcr",
+    "platform": "Macromedia Director 6.0 / Shockwave (Afterburner FGDM)",
+    "director_version_raw": 1223,
+    "stage_width": 384,
+    "stage_height": 264,
+    "frame_rate_fps": 15,
+    "size_bytes": 495470,
+    "sha256": "2ce532c96ac7f11594150c041a221a42953e2b2edc4f9a7e1f9358ae5e2e26e7",
+    "sha1_base32_wayback": "ITHMPQX3UMTYJ4ECN35CKZFOPM3B2RNK",
+    "inventory": {
+      "abmp_resources": 1052,
+      "cast_slots": 694,
+      "occupied_cast_members": 465,
+      "bitmaps": 305,
+      "bitmaps_8bit_clut": 287,
+      "bitmaps_16bit_rgb555": 15,
+      "bitmaps_1bit": 3,
+      "palettes": 1,
+      "richtext_rte2": 51,
+      "text_fields_stxt": 27,
+      "sounds_swa_mp3": 25,
+      "lingo_scripts": 52,
+      "flash_xmed_buttons": 3
+    }
+  },
+  "related_series_entries": [
+    {
+      "title": "Waterballoon Drop 2",
+      "platform": "Shockwave (.dcr)",
+      "flashpoint_id": "d02ed52c-ad60-4cc9-bce9-ff4558d13a5e",
+      "original_url": "http://www.3djoe.com/portfolio/wbd2.dcr"
+    },
+    {
+      "title": "Waterballoon Drop 3D",
+      "platform": "Shockwave (.dcr)",
+      "flashpoint_id": "c9f4f770-34a1-4614-a621-1ca95abf14d1",
+      "original_url": "http://www.shockwave.com/content/balloondrop3d/sis/dropzone_mm_loader.dcr"
+    },
+    {
+      "title": "Waterballoon Drop 4",
+      "platform": "Shockwave (.dcr)",
+      "flashpoint_id": "0a10b98a-5ba1-47c3-8f56-8f04de2409aa",
+      "original_url": "http://www.3djoe.com/arcade/zango/wbd4.dcr"
+    },
+    {
+      "title": "Water Balloon Drop Jungle Fever",
+      "platform": "Flash (.swf)",
+      "flashpoint_id": "a840c9ce-d0a1-4050-9c83-ebdca25f7883",
+      "original_url": "http://www.shockwave.com/content/jungleballoon/sis/jf_demo.swf"
+    },
+    {
+      "title": "Water Balloon Drop Hit 'n Strip",
+      "platform": "Flash (.swf)",
+      "flashpoint_id": "bfbd81bb-1b4b-4c65-baa7-5eaeca2f3a54",
+      "original_url": "http://chat.kongregate.com/gamez/0005/6568/live/WBDHS.swf"
+    }
+  ]
+}
