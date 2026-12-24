@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">OpenWaterballoonDrop3</string>
     <string name="setup_title">OpenWaterballoonDrop3</string>
-    <string name="setup_subtitle">Clean-room Android engine for Waterballoon Drop 3 (3D Joe, 1999)\nBring your own Macromedia Director 6 file (waterballoon3.dcr)</string>
-    <string name="select_dcr">Select waterballoon3.dcr</string>
-    <string name="expected_hash">Expected retail file: waterballoon3.dcr (495,470 bytes)\nSHA-256: 2ce532c9…5e2e26e7</string>
+    <string name="setup_subtitle">Clean-room Android engine for 3D Joe\'s Waterballoon Drop 2, 3 &amp; 4\nBring your own Macromedia Director 6/7 Shockwave file (.dcr)</string>
+    <string name="select_dcr">Select a .dcr file (WBD 2 / 3 / 4)</string>
+    <string name="expected_hash">Auto-detects wbd2.dcr (311 KB), waterballoon3.dcr (495 KB), or wbd4.dcr (1.09 MB)\nImport all three and switch between them anytime from the Pause / Menu dialog.</string>
 </resources>

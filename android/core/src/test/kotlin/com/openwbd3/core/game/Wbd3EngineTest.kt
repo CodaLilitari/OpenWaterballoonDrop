@@ -1,8 +1,11 @@
 package com.openwbd3.core.game
 
 import com.openwbd3.core.dcr.DcrArchive
+import com.openwbd3.core.dcr.GameVariant
 import com.openwbd3.core.dcr.SyntheticDcrBuilder
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -149,5 +152,102 @@ class Wbd3EngineTest {
         }
         assertTrue("Expected retail WINDOWGUY hit", scored)
         assertEquals(50, engine.totalScore)
+    }
+
+    @Test
+    fun simulatesRealRetailWbd2EndToEndIfPresent() {
+        val path = System.getenv("WBD2_DCR") ?: return
+        val file = File(path)
+        if (!file.exists()) return
+        val arc = DcrArchive(file.readBytes())
+        val engine = Wbd3Engine(arc, rng = Random(11))
+        assertEquals(GameVariant.WBD2, engine.gameVariant)
+        assertEquals(5, engine.levels.size)
+        assertFalse(engine.supportsDuck)
+        assertEquals(GameScreen.START, engine.screen)
+
+        engine.startNewGame()
+        assertEquals(GameScreen.PLAYING, engine.screen)
+
+        // WBD2 clamps at x=332 without falling off the building
+        repeat(40) { engine.stepFrame(InputState(right = true, shift = true)) }
+        assertEquals(332, engine.bomberH)
+        assertNull(engine.roundReason)
+
+        // Move over WindowGuy (x=87), spawn, drop, and verify hit
+        repeat(35) { engine.stepFrame(InputState(dragTargetH = 87)) }
+        repeat(4) { engine.stepFrame(InputState()) }
+        assertEquals(87, engine.bomberH)
+        assertTrue(engine.spawnTarget("WINDOWGUY", 2))
+        assertTrue(engine.dropProjectile())
+        var scored = false
+        repeat(18) {
+            val rf = engine.stepFrame(InputState())
+            if (SoundId.WINDOW_KID_HIT in rf.soundsToPlay) scored = true
+            assertFalse(rf.supportsDuck)
+            assertTrue(rf.sprites.isNotEmpty())
+        }
+        assertTrue("Expected retail WBD2 WINDOWGUY hit", scored)
+        assertEquals(30, engine.totalScore) // 15 base * difficulty 2
+    }
+
+    @Test
+    fun simulatesRealRetailWbd4EndToEndIfPresent() {
+        val path = System.getenv("WBD4_DCR") ?: return
+        val file = File(path)
+        if (!file.exists()) return
+        val arc = DcrArchive(file.readBytes())
+        val engine = Wbd3Engine(arc, rng = Random(19))
+        assertEquals(GameVariant.WBD4, engine.gameVariant)
+        assertEquals(6, engine.levels.size)
+        assertEquals(500, engine.stageWidth)
+        assertEquals(330, engine.stageHeight)
+        assertTrue(engine.supportsDuck)
+        assertEquals(GameScreen.SPLASH, engine.screen)
+
+        // Splash screen renders embedded GIF89a artwork
+        val splashFrame = engine.buildRenderFrame()
+        assertTrue("Expected embedded GIF on WBD4 SplashFull", splashFrame.sprites.any { it.isEmbeddedGif })
+
+        // Start Level 1 and verify Window Girl hit at x=143
+        engine.startNewGame()
+        assertEquals(GameScreen.PLAYING, engine.screen)
+        repeat(25) { engine.stepFrame(InputState(dragTargetH = 143)) }
+        repeat(4) { engine.stepFrame(InputState()) }
+        assertEquals(143, engine.bomberH)
+        assertTrue(engine.spawnTarget("WINDOWGUY", 2))
+        assertTrue(engine.dropProjectile())
+        var hitWindowGirl = false
+        repeat(18) {
+            val rf = engine.stepFrame(InputState())
+            if (SoundId.WINDOW_GIRL_HIT in rf.soundsToPlay) hitWindowGirl = true
+            assertTrue(rf.sprites.isNotEmpty())
+        }
+        assertTrue("Expected retail WBD4 WINDOWGUY hit", hitWindowGirl)
+        assertEquals(50, engine.totalScore)
+
+        // Level 6 Bonus Round (2x score + UFO / Mulder & Scully, ducking any RC biplane)
+        engine.startLevel(5)
+        assertEquals(6, engine.currentLevelIndex + 1)
+        assertTrue(engine.spawnTarget("SPACESHIP", 6))
+        var sawFadingUfo = false
+        var sawFlippedAgent = false
+        var planeDanger = false
+        val planeMem = arc.memberNumberByName("RBndPlane1") ?: -10
+        repeat(150) { f ->
+            // Position Bill Gates at x=120, duck if a biplane appears, and drop water balloons on the UFO
+            val rf = engine.stepFrame(InputState(dragTargetH = 120, duck = planeDanger))
+            if (!planeDanger && f in 30..65 && f % 5 == 0) engine.dropProjectile()
+            planeDanger = planeMem > 0 && rf.sprites.any { it.memberNum in planeMem..(planeMem + 2) }
+            if (rf.sprites.any { it.blend in 1..99 }) sawFadingUfo = true
+            if (rf.sprites.any { it.flipH }) sawFlippedAgent = true
+        }
+        assertTrue("Expected UFO beam-out blend fade in WBD4 Bonus Round", sawFadingUfo)
+        assertTrue("Expected flipH sprite rendering for WBD4 Mulder/agents", sawFlippedAgent)
+
+        // Right edge fall off > 437 -> INJURED
+        engine.startLevel(0)
+        repeat(55) { engine.stepFrame(InputState(right = true, shift = true)) }
+        assertEquals(RoundEndReason.INJURED, engine.roundReason)
     }
 }

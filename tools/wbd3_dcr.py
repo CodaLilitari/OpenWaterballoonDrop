@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Clean-room Macromedia Director 6 (.dcr) parser, verifier, and extractor
-for OpenWaterballoonDrop3.
+"""Clean-room Macromedia Director 6 & 7 (.dcr) parser, verifier, and extractor
+for OpenWaterballoonDrop (Waterballoon Drop 2, 3, and 4).
 
-Zero external dependencies (Python 3.10+ stdlib only; writes valid RGBA PNGs
-directly with zlib/struct and raw MP3s by stripping the 40-byte SWA header).
+Supports both big-endian RIFX/FGDM (Director 6, WBD3) and little-endian
+XFIR/MDGF (Director 7, WBD2 & WBD4), multi-cast libraries (MCsL), 1/8/16/32-bit
+BITD sprites, RTE2 4-bit alpha text masks, Director 7 XMED styled text and
+embedded GIF89a splashes, and SWA/MP3 audio streams.
+Zero external dependencies (Python 3.10+ stdlib only).
 """
 
 from __future__ import annotations
@@ -20,11 +23,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
+KNOWN_HASHES = {
+    "2ce532c96ac7f11594150c041a221a42953e2b2edc4f9a7e1f9358ae5e2e26e7": ("wbd3", 495470),
+    "afc74206e00e4c117c8bcfa263588dd2a06d4e156f846b05bdc00547489a2cae": ("wbd2", 311453),
+    "825f200d495031aeb034e6afb3b7694a17ff44a1e7ab81b23d2109cea2fcedce": ("wbd4", 1088942),
+}
 KNOWN_SHA256 = "2ce532c96ac7f11594150c041a221a42953e2b2edc4f9a7e1f9358ae5e2e26e7"
 KNOWN_SIZE = 495470
 
-# Standard Macintosh 8-bit system palette fallback (used only if a bitmap
-# references a built-in palette instead of CLUT #316).
+
 def _mac_system_palette() -> List[Tuple[int, int, int]]:
     pal: List[Tuple[int, int, int]] = []
     steps = (255, 204, 153, 102, 51, 0)
@@ -32,7 +39,6 @@ def _mac_system_palette() -> List[Tuple[int, int, int]]:
         for g in steps:
             for b in steps:
                 pal.append((r, g, b))
-    # Remaining 40 ramp entries ending with black at index 255.
     while len(pal) < 255:
         v = max(0, 255 - (len(pal) - 216) * 6)
         pal.append((v, v, v))
@@ -79,12 +85,11 @@ def decode_packbits(src: bytes, expected_len: int) -> bytes:
 
 
 def encode_png_rgba(width: int, height: int, rgba: bytes) -> bytes:
-    """Minimal stdlib PNG encoder (RGBA8) so verification needs zero deps."""
     assert len(rgba) == width * height * 4
     stride = width * 4
     raw = bytearray()
     for y in range(height):
-        raw.append(0)  # Filter type 0 (None)
+        raw.append(0)
         raw.extend(rgba[y * stride : (y + 1) * stride])
 
     def chunk(tag: bytes, payload: bytes) -> bytes:
@@ -98,6 +103,28 @@ def encode_png_rgba(width: int, height: int, rgba: bytes) -> bytes:
         + chunk(b"IDAT", zlib.compress(bytes(raw), 6))
         + chunk(b"IEND", b"")
     )
+
+
+def extract_xmed_text(raw: bytes) -> Optional[str]:
+    """Extract UTF/MacRoman plain text from a Director 7 TextXtra XMED chunk."""
+    marker = b"\x030002"
+    idx = raw.find(marker)
+    if idx < 0:
+        return None
+    zero = raw.find(b"\x00", idx + len(marker))
+    if zero < 0 or zero + 2 >= len(raw):
+        return None
+    comma = raw.find(b",", zero + 1, zero + 16)
+    if comma < 0:
+        return None
+    try:
+        hex_len = int(raw[zero + 1 : comma].decode("ascii"), 16)
+    except ValueError:
+        return None
+    start = comma + 1
+    if start + hex_len > len(raw):
+        return None
+    return raw[start : start + hex_len].decode("mac_roman", errors="replace").replace("\r", "\n")
 
 
 @dataclass
@@ -144,6 +171,7 @@ class SoundInfo:
     comp_type: int
     comp_size: int
     uncomp_size: int
+    cast_lib: int = 1
 
 
 @dataclass
@@ -202,12 +230,13 @@ class ActivityDef:
 
 
 class DcrArchive:
-    """Clean-room reader for Macromedia Director 6 Afterburner (.dcr) files."""
+    """Clean-room reader for Macromedia Director 6 & 7 Afterburner (.dcr) files."""
 
     def __init__(self, data: bytes):
         self.data = data
         self.sha256 = hashlib.sha256(data).hexdigest()
         self.size = len(data)
+        self.little_endian = False
         self.dir_version = 0
         self.stage_width = 384
         self.stage_height = 264
@@ -224,8 +253,11 @@ class DcrArchive:
         self.palettes: Dict[int, List[Tuple[int, int, int]]] = {}
         self.bitmaps: Dict[int, BitmapInfo] = {}
         self.richtexts: Dict[int, RichTextInfo] = {}
+        self.xmed_texts: Dict[int, str] = {}
+        self.embedded_gifs: Dict[int, bytes] = {}
         self.texts: Dict[int, str] = {}
         self.sounds: Dict[int, SoundInfo] = {}
+        self.sound_name_to_key: Dict[str, int] = {}
         self.labels: Dict[str, int] = {}
         self.frame_sprites: Dict[int, List[ScoreSprite]] = {}
         self._parse()
@@ -234,36 +266,48 @@ class DcrArchive:
     def from_file(cls, path: str | Path) -> "DcrArchive":
         return cls(Path(path).read_bytes())
 
+    def _rtag(self, buf: bytes, pos: int) -> str:
+        t = buf[pos : pos + 4]
+        return (t[::-1] if self.little_endian else t).decode("latin1")
+
     def _parse(self) -> None:
         if len(self.data) < 12:
             raise ValueError("File too small to be a Director DCR archive")
-        magic, _total_len, codec = struct.unpack(">4sI4s", self.data[:12])
-        if magic != b"RIFX" or codec != b"FGDM":
-            raise ValueError(f"Expected big-endian RIFX/FGDM Afterburner movie, got {magic!r}/{codec!r}")
+        magic = self.data[:4]
+        if magic == b"RIFX":
+            self.little_endian = False
+        elif magic == b"XFIR":
+            self.little_endian = True
+        else:
+            raise ValueError(f"Expected RIFX or XFIR Director archive, got {magic!r}")
+        codec = self._rtag(self.data, 8)
+        if codec != "FGDM":
+            raise ValueError(f"Expected FGDM Afterburner movie, got {codec!r}")
 
+        endian = "<" if self.little_endian else ">"
         pos = 12
-        top_chunks: Dict[bytes, bytes] = {}
-        while pos < len(self.data):
-            tag = self.data[pos : pos + 4]
+        top_chunks: Dict[str, bytes] = {}
+        while pos + 4 <= len(self.data):
+            tag = self._rtag(self.data, pos)
             pos += 4
             clen, pos = read_varint(self.data, pos)
-            if tag == b"FGEI":
+            if tag == "FGEI":
                 self.fgei_start = pos
                 break
             top_chunks[tag] = self.data[pos : pos + clen]
             pos += clen
 
-        if b"Fver" in top_chunks:
-            fver = top_chunks[b"Fver"]
+        if "Fver" in top_chunks:
+            fver = top_chunks["Fver"]
             p0 = 0
             ver, p0 = read_varint(fver, p0)
             if ver >= 0x401 and p0 < len(fver):
                 _imap_ver, p0 = read_varint(fver, p0)
                 self.dir_version, p0 = read_varint(fver, p0)
 
-        if b"Fcdr" in top_chunks:
-            fcdr = zlib.decompress(top_chunks[b"Fcdr"])
-            cnt = struct.unpack(">H", fcdr[:2])[0]
+        if "Fcdr" in top_chunks:
+            fcdr = zlib.decompress(top_chunks["Fcdr"])
+            cnt = struct.unpack(endian + "H", fcdr[:2])[0]
             cpos = 2
             guids = []
             for _ in range(cnt):
@@ -275,7 +319,7 @@ class DcrArchive:
                 cpos = end + 1
                 self.compression_types.append((g, desc))
 
-        abmp_raw = top_chunks[b"ABMP"]
+        abmp_raw = top_chunks["ABMP"]
         p0 = 0
         _comp_type, p0 = read_varint(abmp_raw, p0)
         _uncomp_len, p0 = read_varint(abmp_raw, p0)
@@ -290,11 +334,10 @@ class DcrArchive:
             comp_sz, p0 = read_varint(abmp, p0)
             uncomp_sz, p0 = read_varint(abmp, p0)
             ctype, p0 = read_varint(abmp, p0)
-            rtag = abmp[p0 : p0 + 4].decode("latin1")
+            rtag = self._rtag(abmp, p0)
             p0 += 4
             self.entries[rid] = ResourceEntry(rid, offset, comp_sz, uncomp_sz, ctype, rtag)
 
-        # Unpack Initial Load Segment (ILS , rid 2)
         ils_ent = next((e for e in self.entries.values() if e.tag == "ILS "), None)
         if ils_ent is not None:
             raw_ils = self.data[self.fgei_start + ils_ent.offset : self.fgei_start + ils_ent.offset + ils_ent.comp_size]
@@ -307,7 +350,7 @@ class DcrArchive:
                 p0 += usz
 
         self._parse_drcf()
-        self._parse_key_and_cast()
+        self._parse_key_and_casts()
         self._parse_labels()
         self._parse_score()
 
@@ -337,26 +380,43 @@ class DcrArchive:
             self.stage_height = bottom - top
             self.frame_rate = struct.unpack(">H", b[54:56])[0]
 
-    def _parse_key_and_cast(self) -> None:
+    def _parse_key_and_casts(self) -> None:
+        endian = "<" if self.little_endian else ">"
         key_rid = self._find_first("KEY*")
+        cas_owners: Dict[int, int] = {}
         if key_rid is not None:
             kb = self.get_chunk(key_rid)
-            entry_sz, _e2, _cap, used = struct.unpack(">HHII", kb[:12])
+            entry_sz, _e2, _cap, used = struct.unpack(endian + "HHII", kb[:12])
             for i in range(used):
                 off = 12 + i * entry_sz
-                sec_id, cast_id, tag = struct.unpack(">II4s", kb[off : off + 12])
-                self.key_map[(cast_id, tag.decode("latin1"))] = sec_id
+                sec_id, cast_id = struct.unpack(endian + "II", kb[off : off + 8])
+                tag = self._rtag(kb, off + 8)
+                self.key_map[(cast_id, tag)] = sec_id
+                if tag == "CAS*":
+                    cas_owners[cast_id] = sec_id
 
-        cas_rid = self._find_first("CAS*")
-        if cas_rid is None:
+        # Primary Internal cast is owner 1024 when present, else first CAS*
+        all_cas = [rid for rid, ent in self.entries.items() if ent.tag == "CAS*"]
+        if not all_cas:
             return
+        primary_cas = cas_owners.get(1024, all_cas[0])
+        secondary_casts = [r for r in all_cas if r != primary_cas]
+
+        # Parse primary Internal cast (castLib 1)
+        self._load_cast_table(primary_cas, cast_lib=1, primary=True)
+        # Parse any extra internal casts (e.g. WBD4 castLib 2 "sounds")
+        for idx, sec_cas in enumerate(secondary_casts, start=2):
+            self._load_cast_table(sec_cas, cast_lib=idx, primary=False)
+
+    def _load_cast_table(self, cas_rid: int, cast_lib: int, primary: bool) -> None:
         cb = self.get_chunk(cas_rid)
         for i in range(len(cb) // 4):
             crid = struct.unpack(">I", cb[i * 4 : i * 4 + 4])[0]
-            if crid != 0:
-                self.member_to_cast[i + 1] = crid
-
-        for mnum, crid in sorted(self.member_to_cast.items()):
+            if crid == 0 or crid not in self.entries:
+                continue
+            mnum = i + 1
+            if primary:
+                self.member_to_cast[mnum] = crid
             raw = self.get_chunk(crid)
             if len(raw) < 12:
                 continue
@@ -364,14 +424,37 @@ class DcrArchive:
             info = raw[12 : 12 + info_len]
             spec = raw[12 + info_len : 12 + info_len + spec_len]
             name = self._parse_cast_name(info)
-            self.member_types[mnum] = ctype
-            self.member_names[mnum] = name
-            if name and name.lower() not in self.name_to_member:
-                self.name_to_member[name.lower()] = mnum
+
+            if primary:
+                self.member_types[mnum] = ctype
+                self.member_names[mnum] = name
+                if name and name.lower() not in self.name_to_member:
+                    self.name_to_member[name.lower()] = mnum
+
+            if ctype == 6:  # Sound (may live in primary OR secondary castLib!)
+                snd_rid = self.key_map.get((crid, "snd "))
+                if snd_rid is not None and snd_rid in self.entries:
+                    ent = self.entries[snd_rid]
+                    skey = mnum if primary else (cast_lib * 100000 + mnum)
+                    self.sounds[skey] = SoundInfo(
+                        member_num=mnum,
+                        name=name,
+                        snd_rid=snd_rid,
+                        comp_type=ent.comp_type,
+                        comp_size=ent.comp_size,
+                        uncomp_size=ent.uncomp_size,
+                        cast_lib=cast_lib,
+                    )
+                    if name:
+                        self.sound_name_to_key[name.lower()] = skey
+                continue
+
+            if not primary:
+                continue
 
             if ctype == 4:  # CLUT
                 clut_rid = self.key_map.get((crid, "CLUT"))
-                if clut_rid is not None:
+                if clut_rid is not None and clut_rid in self.entries:
                     clut_b = self.get_chunk(clut_rid)
                     pal: List[Tuple[int, int, int]] = []
                     for idx in range(len(clut_b) // 6):
@@ -380,10 +463,12 @@ class DcrArchive:
                     self.palettes[mnum] = pal
             elif ctype == 1:  # Bitmap
                 bitd_rid = self.key_map.get((crid, "BITD"))
-                if bitd_rid is not None and spec_len >= 22:
+                if bitd_rid is not None and bitd_rid in self.entries and spec_len >= 22:
                     pitch_raw, top, left, bottom, right = struct.unpack(">Hhhhh", spec[:10])
                     reg_y, reg_x = struct.unpack(">hh", spec[18:22])
-                    bpp = struct.unpack(">H", spec[22:24])[0] if spec_len >= 24 else 1
+                    bpp = (spec[23] if spec_len >= 24 else 1)
+                    if bpp == 0:
+                        bpp = 1
                     pal_id = struct.unpack(">h", spec[26:28])[0] if spec_len >= 28 else 0
                     self.bitmaps[mnum] = BitmapInfo(
                         member_num=mnum,
@@ -399,36 +484,32 @@ class DcrArchive:
                     )
             elif ctype == 3:  # Text field (STXT)
                 stxt_rid = self.key_map.get((crid, "STXT"))
-                if stxt_rid is not None:
+                if stxt_rid is not None and stxt_rid in self.entries:
                     sb = self.get_chunk(stxt_rid)
                     if len(sb) >= 12:
                         hdr_len, txt_len, _fmt_len = struct.unpack(">III", sb[:12])
                         if hdr_len + txt_len <= len(sb):
                             self.texts[mnum] = sb[hdr_len : hdr_len + txt_len].decode("mac_roman", errors="replace")
-            elif ctype == 12:  # RichText (RTE1 + RTE2)
+            elif ctype == 12:  # Director 6 RichText (RTE1 + RTE2)
                 r1_rid = self.key_map.get((crid, "RTE1"))
                 r2_rid = self.key_map.get((crid, "RTE2"))
-                txt = self.get_chunk(r1_rid).decode("mac_roman", errors="replace") if r1_rid else ""
-                fg_rgb = (255, 255, 153)
-                if spec_len >= 28:
-                    fg_rgb = (spec[25], spec[26], spec[27])
-                if r2_rid is not None:
+                txt = self.get_chunk(r1_rid).decode("mac_roman", errors="replace") if (r1_rid and r1_rid in self.entries) else ""
+                fg_rgb = (spec[25], spec[26], spec[27]) if spec_len >= 28 else (255, 255, 153)
+                if r2_rid is not None and r2_rid in self.entries:
                     r2 = self.get_chunk(r2_rid)
                     if len(r2) >= 6:
                         w, h, bpp = struct.unpack(">HHH", r2[:6])
                         self.richtexts[mnum] = RichTextInfo(mnum, name, txt, w, h, bpp, fg_rgb, r2_rid)
-            elif ctype == 6:  # Sound (snd )
-                snd_rid = self.key_map.get((crid, "snd "))
-                if snd_rid is not None:
-                    ent = self.entries[snd_rid]
-                    self.sounds[mnum] = SoundInfo(
-                        member_num=mnum,
-                        name=name,
-                        snd_rid=snd_rid,
-                        comp_type=ent.comp_type,
-                        comp_size=ent.comp_size,
-                        uncomp_size=ent.uncomp_size,
-                    )
+            elif ctype == 15:  # Director 7 Xtra (TextXtra XMED or embedded GIF89a)
+                xrid = self.key_map.get((crid, "XMED"))
+                if xrid is not None and xrid in self.entries:
+                    xb = self.get_chunk(xrid)
+                    if xb.startswith(b"GIF87a") or xb.startswith(b"GIF89a"):
+                        self.embedded_gifs[mnum] = xb
+                    else:
+                        extracted = extract_xmed_text(xb)
+                        if extracted is not None:
+                            self.xmed_texts[mnum] = extracted
 
     @staticmethod
     def _parse_cast_name(info: bytes) -> str:
@@ -535,6 +616,17 @@ class DcrArchive:
                     b = (px & 0x1F) * 255 // 31
                     a = 0 if (transparent_bg and px == 0x7FFF) else 255
                     rgba[dst_off + x * 4 : dst_off + x * 4 + 4] = bytes((r, g, b, a))
+        elif info.bpp == 32:
+            q = info.pitch // 4
+            for y in range(h):
+                row = raw[y * info.pitch : (y + 1) * info.pitch]
+                dst_off = y * w * 4
+                for x in range(w):
+                    r = row[q + x]
+                    g = row[2 * q + x]
+                    b = row[3 * q + x]
+                    a = 0 if (transparent_bg and r == 255 and g == 255 and b == 255) else 255
+                    rgba[dst_off + x * 4 : dst_off + x * 4 + 4] = bytes((r, g, b, a))
         elif info.bpp == 1:
             for y in range(h):
                 row_off = y * info.pitch
@@ -577,25 +669,33 @@ class DcrArchive:
                     x += cnt
         return w, h, bytes(rgba)
 
-    def extract_sound_mp3(self, member_num: int) -> bytes:
-        sinfo = self.sounds[member_num]
+    def extract_sound_mp3(self, sound_key: int) -> bytes:
+        sinfo = self.sounds[sound_key]
         raw = self.get_chunk(sinfo.snd_rid)
         if not raw:
             return b""
-        # Macromedia SWA header is 40 bytes followed by MPEG-2 Layer III sync (0xFF 0xF3/0xFB).
         for i in range(min(128, len(raw) - 1)):
             if raw[i] == 0xFF and (raw[i + 1] & 0xE0) == 0xE0:
                 return raw[i:]
         return raw
 
+    def detect_game_id(self) -> str:
+        if self.sha256 in KNOWN_HASHES:
+            return KNOWN_HASHES[self.sha256][0]
+        if self.stage_width >= 500 or "main activity db bonus round version" in self.name_to_member:
+            return "wbd4"
+        if "newgame button1" in self.name_to_member and "lbndplane1" not in self.name_to_member:
+            return "wbd2"
+        return "wbd3"
+
     def parse_activity_db(self) -> Tuple[Dict[int, ActivityDef], List[LevelDef]]:
-        mnum = self.name_to_member.get("main activity db")
-        if mnum is None or mnum not in self.texts:
-            raise ValueError("Main Activity DB STXT cast member not found")
-        return parse_main_activity_db(self.texts[mnum])
+        for candidate in ("main activity db bonus round version", "main activity db", "main activity db no bonus version"):
+            mnum = self.name_to_member.get(candidate)
+            if mnum is not None and mnum in self.texts:
+                return parse_main_activity_db(self.texts[mnum])
+        raise ValueError("Main Activity DB STXT cast member not found")
 
     def composite_frame_rgba(self, frame_label: str) -> bytes:
-        """Render a labeled Director frame to 384x264 RGBA for visual verification."""
         if frame_label not in self.labels:
             raise KeyError(f"Unknown frame label {frame_label!r}")
         fnum = self.labels[frame_label]
@@ -607,7 +707,7 @@ class DcrArchive:
         for sp in self.frame_sprites.get(fnum, []):
             if sp.loc_h < -500 or sp.loc_v < -500:
                 continue
-            transparent = sp.ink == 36
+            transparent = sp.ink in (8, 36)
             if sp.member_num in self.bitmaps:
                 bm = self.bitmaps[sp.member_num]
                 sw, sh, src = self.decode_bitmap_rgba(sp.member_num, transparent_bg=transparent)
@@ -707,7 +807,8 @@ def parse_main_activity_db(raw_text: str) -> Tuple[Dict[int, ActivityDef], List[
             idx += 1
 
         act = ActivityDef(act_id, kind, frame_label, buttons, title, body)
-        activities[act_id] = act
+        if act_id not in activities:
+            activities[act_id] = act
 
         if kind == "ROOFBOMBER" and body:
             meta = [p.strip() for p in body[0].split(",")]
@@ -733,19 +834,23 @@ def parse_main_activity_db(raw_text: str) -> Tuple[Dict[int, ActivityDef], List[
 def cmd_inspect(dcr_path: str) -> int:
     arc = DcrArchive.from_file(dcr_path)
     activities, levels = arc.parse_activity_db()
+    known = KNOWN_HASHES.get(arc.sha256)
     summary = {
         "file": str(dcr_path),
+        "detected_game": arc.detect_game_id(),
         "size_bytes": arc.size,
         "sha256": arc.sha256,
-        "matches_known_retail": arc.sha256 == KNOWN_SHA256 and arc.size == KNOWN_SIZE,
+        "matches_known_retail": known is not None and known[1] == arc.size,
+        "endian": "little (XFIR)" if arc.little_endian else "big (RIFX)",
         "director_version": arc.dir_version,
         "stage": f"{arc.stage_width}x{arc.stage_height}",
         "frame_rate_fps": arc.frame_rate,
         "abmp_resources": len(arc.entries),
-        "occupied_cast_members": len(arc.member_to_cast),
         "bitmaps": len(arc.bitmaps),
         "palettes": len(arc.palettes),
-        "richtexts": len(arc.richtexts),
+        "richtexts_rte2": len(arc.richtexts),
+        "xmed_texts": len(arc.xmed_texts),
+        "embedded_gifs": len(arc.embedded_gifs),
         "text_fields": len(arc.texts),
         "sounds": len(arc.sounds),
         "frame_labels": len(arc.labels),
@@ -768,13 +873,12 @@ def cmd_inspect(dcr_path: str) -> int:
 
 def cmd_verify(dcr_path: str) -> int:
     arc = DcrArchive.from_file(dcr_path)
+    game = arc.detect_game_id()
     errors: List[str] = []
-    if arc.sha256 != KNOWN_SHA256:
-        errors.append(f"SHA-256 mismatch: got {arc.sha256}, expected {KNOWN_SHA256}")
-    if (arc.stage_width, arc.stage_height, arc.frame_rate) != (384, 264, 15):
-        errors.append(f"Unexpected DRCF geometry/tempo: {arc.stage_width}x{arc.stage_height}@{arc.frame_rate}")
+    known = KNOWN_HASHES.get(arc.sha256)
+    if known is None:
+        errors.append(f"Unrecognized SHA-256: {arc.sha256}")
 
-    # Decode every single bitmap, richtext, and MP3 sound to verify zero failures.
     bm_ok = 0
     for mnum in sorted(arc.bitmaps):
         w, h, rgba = arc.decode_bitmap_rgba(mnum, transparent_bg=True)
@@ -790,18 +894,20 @@ def cmd_verify(dcr_path: str) -> int:
         rt_ok += 1
 
     mp3_ok = 0
-    for mnum in sorted(arc.sounds):
-        mp3 = arc.extract_sound_mp3(mnum)
+    for skey in sorted(arc.sounds):
+        mp3 = arc.extract_sound_mp3(skey)
         if len(mp3) < 4 or mp3[0] != 0xFF or (mp3[1] & 0xE0) != 0xE0:
-            errors.append(f"Sound #{mnum} ({arc.sounds[mnum].name!r}) missing MPEG audio sync header")
+            errors.append(f"Sound #{skey} ({arc.sounds[skey].name!r}) missing MPEG sync header")
         mp3_ok += 1
 
     activities, levels = arc.parse_activity_db()
-    if len(levels) != 10:
-        errors.append(f"Expected 10 levels in Main Activity DB, got {len(levels)}")
+    expected_levels = {"wbd2": 5, "wbd3": 10, "wbd4": 6}.get(game, 1)
+    if len(levels) != expected_levels:
+        errors.append(f"Expected {expected_levels} levels for {game}, got {len(levels)}")
 
     print(
-        f"Verified {dcr_path}: bitmaps={bm_ok}, richtexts={rt_ok}, "
+        f"Verified {game.upper()} ({dcr_path}): bitmaps={bm_ok}, rte2={rt_ok}, "
+        f"xmed_texts={len(arc.xmed_texts)}, gifs={len(arc.embedded_gifs)}, "
         f"mp3_sounds={mp3_ok}, activities={len(activities)}, levels={len(levels)}"
     )
     if errors:
@@ -818,6 +924,8 @@ def cmd_extract(dcr_path: str, out_dir: str, render_frames: bool = False) -> int
     (out / "bitmaps").mkdir(parents=True, exist_ok=True)
     (out / "richtext").mkdir(parents=True, exist_ok=True)
     (out / "sounds").mkdir(parents=True, exist_ok=True)
+    if arc.embedded_gifs:
+        (out / "gifs").mkdir(parents=True, exist_ok=True)
 
     for mnum, info in sorted(arc.bitmaps.items()):
         w, h, rgba = arc.decode_bitmap_rgba(mnum, transparent_bg=(info.name.lower() != "background"))
@@ -829,33 +937,36 @@ def cmd_extract(dcr_path: str, out_dir: str, render_frames: bool = False) -> int
         if w > 0 and h > 0:
             (out / "richtext" / f"{mnum:03d}.png").write_bytes(encode_png_rgba(w, h, rgba))
 
-    for mnum, info in sorted(arc.sounds.items()):
-        mp3 = arc.extract_sound_mp3(mnum)
+    for mnum, gbytes in sorted(arc.embedded_gifs.items()):
+        (out / "gifs" / f"{mnum:03d}.gif").write_bytes(gbytes)
+
+    for skey, info in sorted(arc.sounds.items()):
+        mp3 = arc.extract_sound_mp3(skey)
         safe = re.sub(r"[^a-zA-Z0-9._-]+", "_", info.name).strip("_") or "sound"
-        (out / "sounds" / f"{mnum:03d}_{safe}.mp3").write_bytes(mp3)
+        (out / "sounds" / f"{info.member_num:03d}_{safe}.mp3").write_bytes(mp3)
 
     if render_frames:
         (out / "frames").mkdir(parents=True, exist_ok=True)
-        for lbl in ("SplashScreen", "StartScreen", "RoofBomber1", "RoofTally", "GameOver", "Rules0", "Rules13"):
+        for lbl in ("SplashScreen", "SplashFull", "StartScreen", "RoofBomber1", "RoofTally", "GameOver", "Rules0", "Rules1"):
             if lbl in arc.labels:
                 rgba = arc.composite_frame_rgba(lbl)
                 (out / "frames" / f"{lbl}.png").write_bytes(encode_png_rgba(arc.stage_width, arc.stage_height, rgba))
 
     print(
         f"Extracted {len(arc.bitmaps)} bitmaps, {len(arc.richtexts)} richtexts, "
-        f"{len(arc.sounds)} MP3 sounds to {out}"
+        f"{len(arc.embedded_gifs)} GIFs, {len(arc.sounds)} MP3 sounds to {out}"
     )
     return 0
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description="OpenWaterballoonDrop3 Director 6 (.dcr) tool")
+    parser = argparse.ArgumentParser(description="OpenWaterballoonDrop Director 6/7 (.dcr) tool")
     sub = parser.add_subparsers(dest="cmd", required=True)
-    p_ins = sub.add_parser("inspect", help="Print JSON summary of a waterballoon3.dcr file")
+    p_ins = sub.add_parser("inspect", help="Print JSON summary of a WBD2/3/4 .dcr file")
     p_ins.add_argument("dcr")
-    p_ver = sub.add_parser("verify", help="Verify hash and decode every bitmap, RTE2, and MP3 sound")
+    p_ver = sub.add_parser("verify", help="Verify hash and decode every bitmap, text, and MP3 sound")
     p_ver.add_argument("dcr")
-    p_ext = sub.add_parser("extract", help="Extract decoded PNGs and MP3s outside Git")
+    p_ext = sub.add_parser("extract", help="Extract decoded PNGs, GIFs, and MP3s outside Git")
     p_ext.add_argument("dcr")
     p_ext.add_argument("out_dir")
     p_ext.add_argument("--render-frames", action="store_true", help="Also composite key stage screens to PNG")

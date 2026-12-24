@@ -106,3 +106,23 @@ Every `600` ticks (`10s`), randomly spawns `Truck1` or `Truck2` at `(481, 215)` 
 - After a `180`-tick (`3s`) linger, transitions to **`RoofTally`** showing Level Completed, Hit Percentage (`min(100, int(100 * hits / 35))`), Total Score, Time Limit, reason message, and reason portrait (`OutOfAmmoPic`, `OutOfTimePic`, `ArrestedPic`, `InjuredPic`).
 - Wait: notice in the original `Main Activity DB` + `Mode Manager`, pressing **OK** on `RoofTally` always advances to the next level (`mAdvanceActivity`), even if arrested/injured, until Level 10's tally advances to **`GameOver`**!
 - **`GameOver`** rates your score against `pUltimateHighScore = 30000` across 17 achievement tiers (`"an embarrassing"` through `"an unreal"`), then saves into the offline Top-10 Android high-score table.
+
+---
+
+## 7. Sister Title Differences: Waterballoon Drop 2 (`wbd2.dcr`)
+
+- **Stage & Timing:** `384 × 264 @ 15 FPS`, 5 levels (`#WATER_BALLOON` across Levels 1–5; time limits `60 / 60 / 50 / 45 / 40s`), starts directly on `StartScreen` (`#Start`).
+- **Bomber Physics:** No ducking (`supportsDuck = false`), no RC Biplane (`#WINDOWPILOT`), and the right rooftop edge clamps safely at `locH = 332` instead of falling off the building.
+- **Target Speed & Awning:** Moving street targets advance at `2 + 2 × difficultyLvl` px/frame (`#PINKWOMAN`, `#GREENMAN`, `#SKATER`, `#CAB`, `#COP`, `#OldLady`, `#BIKEMESSENGER`, `#CLOWN`, `#MOMANDBABY`, `#RedJeep`, `#PACGUY`, `#WINDOWGUY` with base `15` pts). Channel 29 renders the awning foreground overlay above targets.
+
+## 8. Sister Title Differences: Waterballoon Drop 4 (`wbd4.dcr`)
+
+- **Stage & Timing:** Expanded `500 × 330 @ 15 FPS` stage featuring Bill Gates on the Microsoft HQ roof (`locH ∈ [19, 437]`, `locV = 46`, `pGroundV = 290`, awning `rect(248, 185, 324, 282)`), `pUltimateHighScore = 25000`.
+- **Levels & Projectiles:** 6 levels from `Main Activity DB Bonus Round Version` using `#WATER_BALLOON`, `#EGG`, and `#PIE` (`60 / 60 / 60 / 60 / 50 / 50s`).
+  - **Level 6 Bonus Round:** Unlocks after Level 5 when `totalScore > 5000`; doubles all points (`2×`) and introduces the UFO / X-Files boss encounter!
+- **All 16 Targets & Special Mechanics:**
+  - `#LING`, `#MADONNA`, `#LAWNMOWER`, `#PAULA`, `#MONICA`, `#TRIPP`, `#CLINTON`, `#RODMAN`, `#TELETUBBY`, `#COP`, `#WINDOWGUY` (Window Girl at `(143, 135)`), `#WINDOWPILOT` (spawns RC biplane using `sprite.flipH` when heading left).
+  - **`#ELWAY` (John Elway):** Moves left only; when hit, transitions to his post-hit flee animation (`ElwayPostHit`).
+  - **`#CARTMAN` (Eric Cartman):** On hit, emits a fading `StinkyFartCloudL` / `StinkyFartCloudR` overlay on channel 70 (`blend` fades `100 → 0`).
+  - **`#JOBS` (Steve Jobs):** When hit, increases difficulty by `+2`, sprints to the opposite sidewalk edge (`JOBS_RUN`), stops (`JOBS_THROW`), and hurls a `moving_apple` back up at Bill Gates on the rooftop (`GATES_APPLE_HIT_snd`, triggers `#Injured` unless dodged!).
+  - **`#SPACESHIP` (Level 6 Bonus Round):** Flies across the street; hitting it triggers a UFO beam-out (`blend` fade `100 → 0`) that deploys **Agent Mulder** (left, `flipH = true`) and **Agent Scully** (right) patrolling the sidewalk and firing 4-angle X-Files water balloons upward at the roof. Getting struck turns Bill Gates into an **Alien** (`ALIEN_snd`, `RoundEndReason.ALIENATED`, ends the round!).

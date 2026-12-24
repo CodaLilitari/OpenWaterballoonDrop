@@ -89,5 +89,18 @@ All `25` active sound chunks use compression type `[1]` (SWA):
 ## 8. Score (`VWSC`, `rid = 9`) and Frame Labels (`VWLB`, `rid = 11`)
 
 - **`VWLB`**: `u16 count`, `(count + 1)` pairs of `(frameNum:u16, strOffset:u16)`, followed by concatenated label strings (`28` labels from Frame 3 `LDn` to Frame 148 `authoring`).
-- **`VWSC`**: Director 6 (`framesVersion = 11`) delta-encoded stream with `24`-byte channel records across `126` channels (`6` header channels + `120` sprite channels; sprite `N` is channel `N + 5`).
-  - Each sprite record contains `(spriteType:u8, ink:u8, foreColor:u8, backColor:u8, castLib:u16, memberNum:u16, ..., locV:i16, locH:i16, height:u16, width:u16)`.
+- **`VWSC`**: Director 6 (`framesVersion = 11`, `24`-byte channel records) and Director 7 (`48`-byte channel records) delta-encoded stream across `6` header channels + sprite channels (`sprite N` is channel `N + 5`).
+  - The first 20 bytes of each sprite record match across D6 and D7: `(spriteType:u8, ink:u8, foreColor:u8, backColor:u8, castLib:u16, memberNum:u16, ..., locV:i16, locH:i16, height:u16, width:u16)`.
+
+## 9. Director 7 Extensions (`wbd2.dcr` and `wbd4.dcr`)
+
+Both **Waterballoon Drop 2** (`311,453` bytes) and **Waterballoon Drop 4** (`1,088,942` bytes) are **Director 7.0 (`dirVersion = 1406`)** Afterburner movies authored on Windows:
+
+| Feature | Director 6 (`waterballoon3.dcr`) | Director 7 (`wbd2.dcr` / `wbd4.dcr`) |
+| --- | --- | --- |
+| Container & Endianness | Big-endian `RIFX` / `FGDM` | Little-endian `XFIR` / `MDGF` (4-char chunk & `ABMP` / `KEY*` tags stored reversed on disk; `CASt`, `DRCF`, `VWLB`, `VWSC`, `CAS*` remain big-endian) |
+| Stage | `384 × 264 @ 15 FPS` | WBD2: `384 × 264 @ 15 FPS`; WBD4: `500 × 330 @ 15 FPS` |
+| Multiple Cast Libraries | Single internal `CAS*` | `MCsL` + `KEY*` links multiple `CAS*` chunks (`owner = 1024` for CastLib 1; in WBD4, CastLib 2 `"sounds"` holds all 24 SWA/MP3 sounds under a separate `CAS*` owner `132096`) |
+| Stripped `KEY*` Entries | None | `KEY*` may reference stripped authoring chunks (such as `Thum`) absent from `ABMP`; loaders must verify `rid in entries` before reading |
+| Bitmap `bpp` & 32-bit `BITD` | `spec[22..24]` big-endian `u16` (`1`, `8`, `16`) | `spec[22]` holds flags and `spec[23]` holds `bpp` (`1`, `8`, `16`, or `32`). 32-bit scanlines store 4 planar channels (`A`, `R`, `G`, `B`, each `pitch / 4` bytes wide) |
+| Text & Embedded GIFs (`type = 15`, `XMED`) | `RTE1`/`RTE2` (`type = 12`) | Director 7 `TextXtra` (`XMED`) embeds plain text inside section `\x030002...\x00<hexlen>,<text>`. Animated GIF Xtra members store raw `GIF87a`/`GIF89a` bytes directly in `XMED` (center-registered on stage, used for WBD4's `SplashFull` and `GameOver` screens) |

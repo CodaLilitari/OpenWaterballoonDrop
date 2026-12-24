@@ -6,9 +6,11 @@ import com.openwbd3.core.game.HighScoreEntry
 class LocalHighScores(context: Context) {
     private val prefs = context.getSharedPreferences("openwbd3_high_scores", Context.MODE_PRIVATE)
 
-    fun load(): List<HighScoreEntry> {
-        val raw = prefs.getString(KEY_ENTRIES, "").orEmpty()
-        if (raw.isBlank()) return emptyList()
+    fun load(gameId: String = "wbd3"): List<HighScoreEntry> {
+        val scopedKey = "$KEY_PREFIX$gameId"
+        val raw = prefs.getString(scopedKey, null)
+            ?: if (gameId == "wbd3") prefs.getString(KEY_LEGACY_WBD3, "") else ""
+        if (raw.isNullOrBlank()) return emptyList()
         return raw.split("\n").mapNotNull { line ->
             val sep = line.lastIndexOf('\t')
             if (sep <= 0) return@mapNotNull null
@@ -18,10 +20,10 @@ class LocalHighScores(context: Context) {
         }.sortedByDescending { it.score }.take(10)
     }
 
-    fun save(entries: List<HighScoreEntry>) {
+    fun save(gameId: String, entries: List<HighScoreEntry>) {
         val serialized = entries.sortedByDescending { it.score }.take(10)
             .joinToString("\n") { "${it.name.replace('\t', ' ').replace('\n', ' ')}\t${it.score}" }
-        prefs.edit().putString(KEY_ENTRIES, serialized).apply()
+        prefs.edit().putString("$KEY_PREFIX$gameId", serialized).apply()
     }
 
     var lastPlayerName: String
@@ -31,7 +33,8 @@ class LocalHighScores(context: Context) {
         }
 
     companion object {
-        private const val KEY_ENTRIES = "entries_v1"
+        private const val KEY_LEGACY_WBD3 = "entries_v1"
+        private const val KEY_PREFIX = "entries_v2_"
         private const val KEY_LAST_NAME = "last_player_name"
     }
 }

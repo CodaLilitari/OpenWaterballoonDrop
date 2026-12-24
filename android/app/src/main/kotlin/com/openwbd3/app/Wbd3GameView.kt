@@ -7,6 +7,10 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.SurfaceHolder
@@ -14,35 +18,43 @@ import android.view.SurfaceView
 import com.openwbd3.core.game.GameScreen
 import com.openwbd3.core.game.InputState
 import com.openwbd3.core.game.RenderFrame
+import com.openwbd3.core.game.SoundId
 import com.openwbd3.core.game.Wbd3Engine
 
 /**
  * Hardware-friendly SurfaceView driving the 15 FPS Director clock with crisp
- * nearest-neighbor scaling of the 384x264 stage and ergonomic Android touch controls.
+ * nearest-neighbor scaling of the 384x264 stage, ergonomic Android touch controls,
+ * pause support, customizable button size/opacity, and haptic feedback.
  */
 class Wbd3GameView(
     context: Context,
     private val engine: Wbd3Engine,
     private val assets: DcrAndroidAssets,
-    private val onRequestChangeDcr: () -> Unit,
+    private val settings: AppSettings,
+    private val onRequestPauseMenu: () -> Unit,
+    private val onRequestSettingsDialog: () -> Unit,
     private val onGameOverScoreQualified: (Int) -> Unit,
 ) : SurfaceView(context), SurfaceHolder.Callback, Runnable {
 
     private var renderThread: Thread? = null
     @Volatile
     private var running: Boolean = false
+    @Volatile
+    var paused: Boolean = false
     private val engineLock = Any()
+
+    @Suppress("DEPRECATION")
+    private val vibrator: Vibrator? = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
 
     private val keyInput = InputState()
     private val touchInput = InputState()
     private val activePointers = HashMap<Int, TouchControl>()
-    private var dragMode: Boolean = false
     private var sprintLatched: Boolean = false
     private var promptedHighScoreForGameOver: Boolean = false
 
     private enum class TouchControl { LEFT, RIGHT, SPRINT, DUCK, DROP, DRAG }
 
-    // Computed layout rectangles (updated on surface size change)
+    // Computed layout rectangles (updated on surface size or settings change)
     private var stageRect = RectF()
     private var scale = 1f
     private var btnLeft = RectF()
@@ -50,9 +62,9 @@ class Wbd3GameView(
     private var btnSprint = RectF()
     private var btnDuck = RectF()
     private var btnDrop = RectF()
+    private var chipPause = RectF()
     private var chipMode = RectF()
-    private var chipMute = RectF()
-    private var chipDcr = RectF()
+    private var chipSettings = RectF()
 
     private val spritePaint = Paint().apply {
         isFilterBitmap = false
@@ -76,7 +88,49 @@ class Wbd3GameView(
         holder.addCallback(this)
         isFocusable = true
         isFocusableInTouchMode = true
+        assets.muted = settings.muted
     }
+
+    fun applySettings() {
+        assets.muted = settings.muted
+        if (!settings.dragMode) touchInput.dragTargetH = null
+        post { updateLayout(width, height) }
+    }
+
+    fun restartCurrentLevel() {
+        synchronized(engineLock) {
+            if (engine.screen == GameScreen.PLAYING || engine.screen == GameScreen.TALLY) {
+                engine.startLevel(engine.currentLevelIndex)
+            } else {
+                engine.startNewGame()
+            }
+            clearInputs()
+        }
+        paused = false
+    }
+
+    fun returnToMainMenu() {
+        synchronized(engineLock) {
+            engine.openStartScreen()
+            clearInputs()
+        }
+        paused = false
+    }
+
+    fun clearInputs() {
+        activePointers.clear()
+        touchInput.left = false
+        touchInput.right = false
+        touchInput.shift = false
+        touchInput.duck = false
+        touchInput.dragTargetH = null
+        keyInput.left = false
+        keyInput.right = false
+        keyInput.shift = false
+        keyInput.duck = false
+    }
+
+    fun currentScreen(): GameScreen = synchronized(engineLock) { engine.screen }
 
     override fun surfaceCreated(holder: SurfaceHolder) {
         updateLayout(width, height)
@@ -98,8 +152,8 @@ class Wbd3GameView(
         if (w <= 0 || h <= 0) return
         val stageW = engine.stageWidth.toFloat()
         val stageH = engine.stageHeight.toFloat()
-        // Reserve side gutters when landscape is wide enough so controls stay off the playfield
-        val sideGutter = if (w > h * 1.45f) (w * 0.14f).coerceAtLeast(120f) else 0f
+        val sizeScale = settings.buttonScaleFactor
+        val sideGutter = if (w > h * 1.45f) (w * 0.14f * sizeScale).coerceIn(110f, w * 0.24f) else 0f
         val availW = (w - sideGutter * 2f).coerceAtLeast(stageW)
         val availH = h.toFloat()
         scale = minOf(availW / stageW, availH / stageH)
@@ -109,38 +163,35 @@ class Wbd3GameView(
         val top = (h - drawH) / 2f
         stageRect = RectF(left, top, left + drawW, top + drawH)
 
-        val pad = minOf(w, h) * 0.025f
-        val btnH = (h * 0.22f).coerceIn(78f, 150f)
-        val btnW = (sideGutter - pad * 1.4f).coerceIn(82f, 150f)
+        val pad = minOf(w, h) * 0.024f
+        val btnH = (h * 0.21f * sizeScale).coerceIn(68f, h * 0.34f)
+        val btnW = ((sideGutter - pad * 1.4f)).coerceIn(76f * sizeScale, 175f)
 
-        // Left side controls: LEFT / RIGHT stacked or side-by-side in left gutter + SPRINT above
         val leftEdge = pad
         val bottomY = h - pad
-        if (sideGutter >= 180f) {
-            val halfW = (sideGutter - pad * 2.2f) / 2f
+        if (sideGutter >= 170f) {
+            val halfW = (sideGutter - pad * 2.1f) / 2f
             btnLeft = RectF(leftEdge, bottomY - btnH, leftEdge + halfW, bottomY)
-            btnRight = RectF(leftEdge + halfW + pad * 0.6f, bottomY - btnH, leftEdge + halfW * 2f + pad * 0.6f, bottomY)
-            btnSprint = RectF(leftEdge, bottomY - btnH * 1.65f - pad, btnRight.right, bottomY - btnH - pad)
+            btnRight = RectF(leftEdge + halfW + pad * 0.55f, bottomY - btnH, leftEdge + halfW * 2f + pad * 0.55f, bottomY)
+            btnSprint = RectF(leftEdge, bottomY - btnH * 1.6f - pad, btnRight.right, bottomY - btnH - pad)
         } else {
-            val wBtn = (w * 0.13f).coerceIn(76f, 125f)
+            val wBtn = (w * 0.125f * sizeScale).coerceIn(68f, 140f)
             btnLeft = RectF(leftEdge, bottomY - btnH, leftEdge + wBtn, bottomY)
-            btnRight = RectF(leftEdge + wBtn + pad * 0.6f, bottomY - btnH, leftEdge + wBtn * 2f + pad * 0.6f, bottomY)
-            btnSprint = RectF(leftEdge, bottomY - btnH * 1.55f - pad, btnRight.right, bottomY - btnH - pad)
+            btnRight = RectF(leftEdge + wBtn + pad * 0.55f, bottomY - btnH, leftEdge + wBtn * 2f + pad * 0.55f, bottomY)
+            btnSprint = RectF(leftEdge, bottomY - btnH * 1.52f - pad, btnRight.right, bottomY - btnH - pad)
         }
 
-        // Right side controls: big DROP button at bottom-right + DUCK above it
         val rightEdge = w - pad
-        val dropW = btnW.coerceAtLeast(108f)
-        val dropH = (h * 0.28f).coerceIn(96f, 175f)
+        val dropW = btnW.coerceAtLeast(100f * sizeScale).coerceAtMost(w * 0.24f)
+        val dropH = (h * 0.27f * sizeScale).coerceIn(88f, h * 0.40f)
         btnDrop = RectF(rightEdge - dropW, bottomY - dropH, rightEdge, bottomY)
-        btnDuck = RectF(rightEdge - dropW, bottomY - dropH - btnH * 0.85f - pad, rightEdge, bottomY - dropH - pad)
+        btnDuck = RectF(rightEdge - dropW, bottomY - dropH - btnH * 0.84f - pad, rightEdge, bottomY - dropH - pad)
 
-        // Top-right utility chips (PAD/DRAG, MUTE, DCR)
-        val chipH = (h * 0.085f).coerceIn(36f, 56f)
-        val chipW = (dropW * 0.92f).coerceIn(78f, 128f)
+        val chipH = (h * 0.085f).coerceIn(36f, 58f)
+        val chipW = (dropW * 0.92f).coerceIn(82f, 134f)
+        chipPause = RectF(leftEdge, pad, leftEdge + chipW, pad + chipH)
         chipMode = RectF(rightEdge - chipW, pad, rightEdge, pad + chipH)
-        chipMute = RectF(rightEdge - chipW, pad + chipH + pad * 0.5f, rightEdge, pad + chipH * 2f + pad * 0.5f)
-        chipDcr = RectF(leftEdge, pad, leftEdge + chipW, pad + chipH)
+        chipSettings = RectF(rightEdge - chipW, pad + chipH + pad * 0.5f, rightEdge, pad + chipH * 2f + pad * 0.5f)
     }
 
     override fun run() {
@@ -151,14 +202,18 @@ class Wbd3GameView(
             var triggerScoreDialogScore: Int? = null
 
             synchronized(engineLock) {
-                val combined = InputState(
-                    left = keyInput.left || touchInput.left,
-                    right = keyInput.right || touchInput.right,
-                    shift = keyInput.shift || touchInput.shift || sprintLatched,
-                    duck = keyInput.duck || touchInput.duck,
-                    dragTargetH = if (dragMode) touchInput.dragTargetH else null,
-                )
-                frame = engine.stepFrame(combined)
+                frame = if (paused) {
+                    engine.buildRenderFrame()
+                } else {
+                    val combined = InputState(
+                        left = keyInput.left || touchInput.left,
+                        right = keyInput.right || touchInput.right,
+                        shift = keyInput.shift || touchInput.shift || sprintLatched,
+                        duck = keyInput.duck || touchInput.duck,
+                        dragTargetH = if (settings.dragMode) touchInput.dragTargetH else null,
+                    )
+                    engine.stepFrame(combined)
+                }
                 if (frame.screen == GameScreen.GAME_OVER && !promptedHighScoreForGameOver) {
                     promptedHighScoreForGameOver = true
                     if (engine.qualifiesForHighScore()) {
@@ -169,8 +224,11 @@ class Wbd3GameView(
                 }
             }
 
-            for (sid in frame.soundsToPlay) {
-                assets.playSound(sid)
+            if (!paused) {
+                for (sid in frame.soundsToPlay) {
+                    assets.playSound(sid)
+                    triggerHapticForSound(sid)
+                }
             }
             triggerScoreDialogScore?.let { sc ->
                 post { onGameOverScoreQualified(sc) }
@@ -199,10 +257,45 @@ class Wbd3GameView(
         }
     }
 
+    private fun triggerHapticForSound(sid: SoundId) {
+        if (!settings.hapticsEnabled) return
+        when (sid) {
+            SoundId.PLANE_CRASH, SoundId.FALL_OFF_BUILDING, SoundId.COP_CAR, SoundId.OLD_LADY,
+            SoundId.APPLE_HIT, SoundId.ALIEN_HIT ->
+                pulseHaptic(ms = 90L, amplitude = 230)
+            SoundId.HIT_WILLY, SoundId.ELWAY_HIT, SoundId.CARTMAN_HIT ->
+                pulseHaptic(ms = 55L, amplitude = 200)
+            SoundId.MISS, SoundId.AWNING_HIT ->
+                pulseHaptic(ms = 14L, amplitude = 70)
+            SoundId.AIRPLANE, SoundId.END_OF_LEVEL, SoundId.WILLY_THANX, SoundId.PUPPY_PEE, SoundId.SHOOT ->
+                Unit
+            else ->
+                pulseHaptic(ms = 28L, amplitude = 145)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun pulseHaptic(ms: Long, amplitude: Int) {
+        if (!settings.hapticsEnabled) return
+        val vib = vibrator
+        if (vib != null && vib.hasVibrator()) {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    vib.vibrate(VibrationEffect.createOneShot(ms, amplitude.coerceIn(1, 255)))
+                } else {
+                    vib.vibrate(ms)
+                }
+                return
+            } catch (_: SecurityException) {
+                // Fall back to view haptic feedback if vibration permission is denied.
+            }
+        }
+        post { performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY) }
+    }
+
     private fun drawFrame(canvas: Canvas, frame: RenderFrame) {
         canvas.drawColor(Color.rgb(14, 18, 28))
 
-        // Draw stage clipped to 384x264 aspect-preserved viewport
         canvas.save()
         canvas.clipRect(stageRect)
         canvas.drawColor(Color.BLACK)
@@ -210,25 +303,39 @@ class Wbd3GameView(
         val dst = RectF()
         val src = Rect()
         for (sp in frame.sprites) {
-            if (sp.isRichText) {
-                val bmp = assets.getRichTextBitmap(sp.memberNum) ?: continue
-                val x0 = stageRect.left + sp.locH * scale
-                val y0 = stageRect.top + sp.locV * scale
-                src.set(0, 0, bmp.width, bmp.height)
-                dst.set(x0, y0, x0 + bmp.width * scale, y0 + bmp.height * scale)
-                canvas.drawBitmap(bmp, src, dst, spritePaint)
-            } else {
-                val info = assets.archive.bitmaps[sp.memberNum] ?: continue
-                val bmp = assets.getBitmap(sp.memberNum, sp.transparentBg) ?: continue
-                val x0 = stageRect.left + (sp.locH - info.regX) * scale
-                val y0 = stageRect.top + (sp.locV - info.regY) * scale
-                src.set(0, 0, bmp.width, bmp.height)
-                dst.set(x0, y0, x0 + bmp.width * scale, y0 + bmp.height * scale)
-                canvas.drawBitmap(bmp, src, dst, spritePaint)
+            spritePaint.alpha = (sp.blend * 255 / 100).coerceIn(0, 255)
+            when {
+                sp.isEmbeddedGif -> {
+                    val bmp = assets.getEmbeddedGif(sp.memberNum) ?: continue
+                    val w = if (sp.overrideWidth > 0) sp.overrideWidth else bmp.width
+                    val h = if (sp.overrideHeight > 0) sp.overrideHeight else bmp.height
+                    val x0 = stageRect.left + (sp.locH - w / 2f) * scale
+                    val y0 = stageRect.top + (sp.locV - h / 2f) * scale
+                    src.set(0, 0, bmp.width, bmp.height)
+                    dst.set(x0, y0, x0 + w * scale, y0 + h * scale)
+                    drawSpriteBitmap(canvas, bmp, src, dst, sp.flipH)
+                }
+                sp.isRichText -> {
+                    val bmp = assets.getRichTextBitmap(sp.memberNum) ?: continue
+                    val x0 = stageRect.left + sp.locH * scale
+                    val y0 = stageRect.top + sp.locV * scale
+                    src.set(0, 0, bmp.width, bmp.height)
+                    dst.set(x0, y0, x0 + bmp.width * scale, y0 + bmp.height * scale)
+                    drawSpriteBitmap(canvas, bmp, src, dst, sp.flipH)
+                }
+                else -> {
+                    val info = assets.archive.bitmaps[sp.memberNum] ?: continue
+                    val bmp = assets.getBitmap(sp.memberNum, sp.transparentBg) ?: continue
+                    val x0 = stageRect.left + (sp.locH - info.regX) * scale
+                    val y0 = stageRect.top + (sp.locV - info.regY) * scale
+                    src.set(0, 0, bmp.width, bmp.height)
+                    dst.set(x0, y0, x0 + bmp.width * scale, y0 + bmp.height * scale)
+                    drawSpriteBitmap(canvas, bmp, src, dst, sp.flipH)
+                }
             }
         }
+        spritePaint.alpha = 255
 
-        // Render HUD numbers, floating score popups, tally stats, and local high scores
         for (txt in frame.texts) {
             textPaint.color = (0xFF shl 24) or (txt.colorRgb and 0x00FFFFFF)
             textPaint.textSize = txt.textSizePx * scale
@@ -243,27 +350,46 @@ class Wbd3GameView(
                 textPaint,
             )
         }
+
+        if (paused) {
+            uiBgPaint.color = Color.argb(150, 10, 14, 24)
+            canvas.drawRect(stageRect, uiBgPaint)
+            uiLabelPaint.textSize = (28f * scale).coerceIn(28f, 72f)
+            canvas.drawText("PAUSED", stageRect.centerX(), stageRect.centerY(), uiLabelPaint)
+        }
         canvas.restore()
 
-        // Crisp subtle frame around the 384x264 stage
         uiBorderPaint.color = Color.argb(120, 120, 175, 255)
         canvas.drawRect(stageRect, uiBorderPaint)
 
         // Utility chips
-        drawButton(canvas, chipDcr, "DCR", active = false, accent = Color.rgb(60, 80, 110))
-        drawButton(canvas, chipMode, if (dragMode) "DRAG" else "PAD", active = dragMode, accent = Color.rgb(45, 115, 175))
-        drawButton(canvas, chipMute, if (assets.muted) "MUTED" else "SFX ON", active = assets.muted, accent = Color.rgb(95, 70, 140))
+        val pauseLabel = if (frame.screen == GameScreen.PLAYING) (if (paused) "RESUME" else "PAUSE") else "MENU"
+        drawButton(canvas, chipPause, pauseLabel, active = paused, accent = Color.rgb(65, 86, 120))
+        drawButton(canvas, chipMode, if (settings.dragMode) "DRAG" else "PAD", active = settings.dragMode, accent = Color.rgb(45, 115, 175))
+        drawButton(canvas, chipSettings, "OPTS", active = false, accent = Color.rgb(95, 70, 140))
 
-        // Show gameplay touch controls when on the rooftop
         if (frame.screen == GameScreen.PLAYING) {
-            if (!dragMode) {
+            if (!settings.dragMode) {
                 drawButton(canvas, btnLeft, "◀", active = touchInput.left, accent = Color.rgb(38, 92, 168))
                 drawButton(canvas, btnRight, "▶", active = touchInput.right, accent = Color.rgb(38, 92, 168))
                 drawButton(canvas, btnSprint, if (sprintLatched) "RUN ON" else "RUN", active = touchInput.shift || sprintLatched, accent = Color.rgb(185, 120, 25))
             }
-            drawButton(canvas, btnDuck, "DUCK", active = touchInput.duck, accent = Color.rgb(160, 85, 35))
+            if (frame.supportsDuck) {
+                drawButton(canvas, btnDuck, "DUCK", active = touchInput.duck, accent = Color.rgb(160, 85, 35))
+            }
             drawButton(canvas, btnDrop, "DROP", active = activePointers.values.contains(TouchControl.DROP), accent = Color.rgb(200, 42, 42))
         }
+    }
+
+    private fun drawSpriteBitmap(canvas: Canvas, bmp: android.graphics.Bitmap, src: Rect, dst: RectF, flipH: Boolean) {
+        if (!flipH) {
+            canvas.drawBitmap(bmp, src, dst, spritePaint)
+            return
+        }
+        canvas.save()
+        canvas.scale(-1f, 1f, dst.centerX(), dst.centerY())
+        canvas.drawBitmap(bmp, src, dst, spritePaint)
+        canvas.restore()
     }
 
     private fun drawWrappedText(canvas: Canvas, text: String, x: Float, y: Float, maxW: Float, paint: Paint) {
@@ -289,10 +415,11 @@ class Wbd3GameView(
     }
 
     private fun drawButton(canvas: Canvas, r: RectF, label: String, active: Boolean, accent: Int) {
-        val alpha = if (active) 225 else 155
+        val idleAlpha = settings.buttonIdleAlpha
+        val alpha = if (active) minOf(245, idleAlpha + 75) else idleAlpha
         uiBgPaint.color = Color.argb(alpha, Color.red(accent), Color.green(accent), Color.blue(accent))
         canvas.drawRoundRect(r, 18f, 18f, uiBgPaint)
-        uiBorderPaint.color = if (active) Color.WHITE else Color.argb(180, 210, 225, 255)
+        uiBorderPaint.color = if (active) Color.WHITE else Color.argb(minOf(220, idleAlpha + 35), 210, 225, 255)
         canvas.drawRoundRect(r, 18f, 18f, uiBorderPaint)
         uiLabelPaint.textSize = (minOf(r.width(), r.height()) * 0.30f).coerceIn(18f, 36f)
         val textY = r.centerY() - (uiLabelPaint.descent() + uiLabelPaint.ascent()) / 2f
@@ -308,19 +435,24 @@ class Wbd3GameView(
 
         when (action) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
-                if (chipDcr.contains(x, y)) {
-                    onRequestChangeDcr()
+                if (chipPause.contains(x, y)) {
+                    clearInputs()
+                    paused = true
+                    onRequestPauseMenu()
                     return true
                 }
                 if (chipMode.contains(x, y)) {
-                    dragMode = !dragMode
+                    settings.dragMode = !settings.dragMode
                     touchInput.dragTargetH = null
                     return true
                 }
-                if (chipMute.contains(x, y)) {
-                    assets.muted = !assets.muted
+                if (chipSettings.contains(x, y)) {
+                    clearInputs()
+                    paused = true
+                    onRequestSettingsDialog()
                     return true
                 }
+                if (paused) return true
 
                 val screenNow = synchronized(engineLock) { engine.screen }
                 if (screenNow != GameScreen.PLAYING) {
@@ -336,20 +468,20 @@ class Wbd3GameView(
                     return true
                 }
 
-                // Playing touch controls
                 when {
                     btnDrop.contains(x, y) -> {
                         activePointers[pid] = TouchControl.DROP
-                        synchronized(engineLock) { engine.dropProjectile() }
+                        val dropped = synchronized(engineLock) { engine.dropProjectile() }
+                        if (dropped) pulseHaptic(ms = 12L, amplitude = 85)
                     }
-                    btnDuck.contains(x, y) -> activePointers[pid] = TouchControl.DUCK
-                    !dragMode && btnLeft.contains(x, y) -> activePointers[pid] = TouchControl.LEFT
-                    !dragMode && btnRight.contains(x, y) -> activePointers[pid] = TouchControl.RIGHT
-                    !dragMode && btnSprint.contains(x, y) -> {
+                    engine.supportsDuck && btnDuck.contains(x, y) -> activePointers[pid] = TouchControl.DUCK
+                    !settings.dragMode && btnLeft.contains(x, y) -> activePointers[pid] = TouchControl.LEFT
+                    !settings.dragMode && btnRight.contains(x, y) -> activePointers[pid] = TouchControl.RIGHT
+                    !settings.dragMode && btnSprint.contains(x, y) -> {
                         sprintLatched = !sprintLatched
                         activePointers[pid] = TouchControl.SPRINT
                     }
-                    dragMode && stageRect.contains(x, y) -> {
+                    settings.dragMode && stageRect.contains(x, y) -> {
                         activePointers[pid] = TouchControl.DRAG
                         touchInput.dragTargetH = ((x - stageRect.left) / scale).toInt()
                     }
@@ -357,6 +489,7 @@ class Wbd3GameView(
                 recomputeTouchFlags()
             }
             MotionEvent.ACTION_MOVE -> {
+                if (paused) return true
                 for (i in 0 until event.pointerCount) {
                     val mpId = event.getPointerId(i)
                     if (activePointers[mpId] == TouchControl.DRAG) {
@@ -386,6 +519,15 @@ class Wbd3GameView(
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_ESCAPE || keyCode == KeyEvent.KEYCODE_P || keyCode == KeyEvent.KEYCODE_BUTTON_START) {
+            if (event.repeatCount == 0) {
+                clearInputs()
+                paused = true
+                onRequestPauseMenu()
+            }
+            return true
+        }
+        if (paused) return true
         synchronized(engineLock) {
             when (keyCode) {
                 KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_A -> { keyInput.left = true; return true }

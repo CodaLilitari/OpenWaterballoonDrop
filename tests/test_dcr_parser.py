@@ -189,10 +189,26 @@ class TestDcrParser(unittest.TestCase):
         self.assertEqual(levels[0].time_limit_sec, 60)
         self.assertEqual([(w.target_type, w.difficulty) for w in levels[0].waves], [("Cab", 4), ("WINDOWGUY", 2)])
 
+    def test_xmed_text_extraction(self) -> None:
+        raw = b"\x00\x01\x030002extra\x00a,Hello WBD4\x00"
+        self.assertEqual(wbd3_dcr.extract_xmed_text(raw), "Hello WBD4")
+
     def test_optional_retail_dcr(self) -> None:
         dcr_path = os.environ.get("WBD3_DCR")
         if not dcr_path:
             self.skipTest("Set WBD3_DCR=/path/to/waterballoon3.dcr to verify retail archive")
+        self.assertEqual(wbd3_dcr.cmd_verify(dcr_path), 0)
+
+    def test_optional_retail_wbd2_dcr(self) -> None:
+        dcr_path = os.environ.get("WBD2_DCR")
+        if not dcr_path:
+            self.skipTest("Set WBD2_DCR=/path/to/wbd2.dcr to verify retail WBD2 archive")
+        self.assertEqual(wbd3_dcr.cmd_verify(dcr_path), 0)
+
+    def test_optional_retail_wbd4_dcr(self) -> None:
+        dcr_path = os.environ.get("WBD4_DCR")
+        if not dcr_path:
+            self.skipTest("Set WBD4_DCR=/path/to/wbd4.dcr to verify retail WBD4 archive")
         self.assertEqual(wbd3_dcr.cmd_verify(dcr_path), 0)
 
 

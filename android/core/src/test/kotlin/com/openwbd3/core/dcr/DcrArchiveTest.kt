@@ -2,6 +2,8 @@ package com.openwbd3.core.dcr
 
 import com.openwbd3.core.db.ActivityDatabase
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayOutputStream
@@ -54,12 +56,41 @@ class DcrArchiveTest {
     }
 
     @Test
+    fun parsesSyntheticDirector7Xfir32BitXmedAndGif() {
+        val bytes = SyntheticDcrBuilder.buildDirector7Xfir()
+        val arc = DcrArchive(bytes)
+
+        assertTrue(arc.littleEndian)
+        assertEquals(1406, arc.dirVersion)
+        assertEquals(500, arc.stageWidth)
+        assertEquals(330, arc.stageHeight)
+        assertEquals(GameVariant.WBD4, arc.detectGameVariant())
+
+        // 32-bit planar ARGB bitmap (2x1: pixel0 = pure white transparent under ink=36, pixel1 = pure green)
+        val img32 = arc.decodeBitmapArgb(1, transparentBg = true)
+        assertEquals(2, img32.width)
+        assertEquals(1, img32.height)
+        assertEquals(0x00FFFFFF, img32.argb[0])
+        assertEquals(0xFF00FF00.toInt(), img32.argb[1])
+
+        // Director 7 XMED styled text extraction
+        assertEquals("Hello WBD4", arc.xmedTexts[2])
+
+        // Director 7 embedded GIF89a splash detection
+        val gif = arc.embeddedGifs[3]
+        assertNotNull(gif)
+        assertTrue(String(gif!!, 0, 6, Charsets.ISO_8859_1) == "GIF89a")
+    }
+
+    @Test
     fun verifiesOptionalRetailDcrIfPresent() {
         val path = System.getenv("WBD3_DCR") ?: return
         val file = File(path)
         if (!file.exists()) return
         val arc = DcrArchive(file.readBytes())
         assertEquals(DcrArchive.KNOWN_RETAIL_SHA256, arc.sha256)
+        assertEquals(GameVariant.WBD3, arc.detectGameVariant())
+        assertFalse(arc.littleEndian)
         assertEquals(384, arc.stageWidth)
         assertEquals(264, arc.stageHeight)
         assertEquals(15, arc.frameRate)
@@ -76,6 +107,62 @@ class DcrArchiveTest {
         }
         for (m in arc.sounds.keys) {
             val mp3 = arc.extractSoundMp3(m)
+            assertTrue(mp3.size > 4 && (mp3[0].toInt() and 0xFF) == 0xFF && (mp3[1].toInt() and 0xE0) == 0xE0)
+        }
+    }
+
+    @Test
+    fun verifiesOptionalRetailWbd2DcrIfPresent() {
+        val path = System.getenv("WBD2_DCR") ?: return
+        val file = File(path)
+        if (!file.exists()) return
+        val arc = DcrArchive(file.readBytes())
+        assertEquals(DcrArchive.KNOWN_WBD2_SHA256, arc.sha256)
+        assertEquals(GameVariant.WBD2, arc.detectGameVariant())
+        assertTrue(arc.littleEndian)
+        assertEquals(384, arc.stageWidth)
+        assertEquals(264, arc.stageHeight)
+        assertEquals(15, arc.frameRate)
+        assertEquals(192, arc.bitmaps.size)
+        assertEquals(44, arc.xmedTexts.size)
+        assertEquals(2, arc.embeddedGifs.size)
+        assertEquals(14, arc.sounds.size)
+        for (m in arc.bitmaps.keys) {
+            val img = arc.decodeBitmapArgb(m, transparentBg = true)
+            assertTrue(img.width > 0 && img.height > 0)
+        }
+        for (skey in arc.sounds.keys) {
+            val mp3 = arc.extractSoundMp3(skey)
+            assertTrue(mp3.size > 4 && (mp3[0].toInt() and 0xFF) == 0xFF && (mp3[1].toInt() and 0xE0) == 0xE0)
+        }
+    }
+
+    @Test
+    fun verifiesOptionalRetailWbd4DcrIfPresent() {
+        val path = System.getenv("WBD4_DCR") ?: return
+        val file = File(path)
+        if (!file.exists()) return
+        val arc = DcrArchive(file.readBytes())
+        assertEquals(DcrArchive.KNOWN_WBD4_SHA256, arc.sha256)
+        assertEquals(GameVariant.WBD4, arc.detectGameVariant())
+        assertTrue(arc.littleEndian)
+        assertEquals(500, arc.stageWidth)
+        assertEquals(330, arc.stageHeight)
+        assertEquals(15, arc.frameRate)
+        assertEquals(492, arc.bitmaps.size)
+        assertEquals(57, arc.xmedTexts.size)
+        assertEquals(8, arc.embeddedGifs.size)
+        assertEquals(24, arc.sounds.size)
+        // Secondary castLib 2 ("sounds") lookup
+        assertNotNull(arc.soundKeyByName("CLINTON_snd"))
+        assertNotNull(arc.soundKeyByName("GATES_APPLE_HIT_snd"))
+        assertNotNull(arc.soundKeyByName("ALIEN_snd"))
+        for (m in arc.bitmaps.keys) {
+            val img = arc.decodeBitmapArgb(m, transparentBg = true)
+            assertTrue(img.width > 0 && img.height > 0)
+        }
+        for (skey in arc.sounds.keys) {
+            val mp3 = arc.extractSoundMp3(skey)
             assertTrue(mp3.size > 4 && (mp3[0].toInt() and 0xFF) == 0xFF && (mp3[1].toInt() and 0xE0) == 0xE0)
         }
     }
@@ -278,6 +365,98 @@ internal object SyntheticDcrBuilder {
 
         return ByteBuffer.allocate(8 + body.size).order(ByteOrder.BIG_ENDIAN)
             .put("RIFX".toByteArray(Charsets.ISO_8859_1)).putInt(body.size).put(body).array()
+    }
+
+    /** Build a minimal valid Director 7 little-endian XFIR/MDGF archive with 32-bit BITD, XMED text, and GIF89a. */
+    fun buildDirector7Xfir(): ByteArray {
+        val bm32Spec = ByteBuffer.allocate(28).order(ByteOrder.BIG_ENDIAN)
+            .putShort(8) // pitch = 2 pixels * 4 bytes
+            .putShort(0).putShort(0).putShort(1).putShort(2) // rect 2x1
+            .putInt(0).putInt(0)
+            .putShort(0).putShort(0) // regY, regX
+            .put(0).put(32) // D7 flags=0, bpp=32 in spec[23]
+            .putShort(0).putShort(-101)
+            .array()
+        // Planar A, R, G, B for 2 pixels: px0=(255,255,255,255) white, px1=(255,0,255,0) green
+        val bm32Bitd = byteArrayOf(
+            0xFF.toByte(), 0xFF.toByte(),
+            0xFF.toByte(), 0x00,
+            0xFF.toByte(), 0xFF.toByte(),
+            0xFF.toByte(), 0x00,
+        )
+        val xmedText = byteArrayOf(0x03, '0'.code.toByte(), '0'.code.toByte(), '0'.code.toByte(), '2'.code.toByte(), 0x00) +
+            "a,Hello WBD4".toByteArray(Charsets.ISO_8859_1)
+        val gif89a = "GIF89a\u0001\u0000\u0001\u0000\u0000\u0000\u0000;".toByteArray(Charsets.ISO_8859_1)
+
+        val drcf = ByteArray(84).also {
+            val bb = ByteBuffer.wrap(it).order(ByteOrder.BIG_ENDIAN)
+            bb.putShort(0, 84); bb.putShort(2, 1406)
+            bb.putShort(4, 0); bb.putShort(6, 0); bb.putShort(8, 330); bb.putShort(10, 500)
+            bb.putShort(36, 1406); bb.putShort(54, 15)
+        }
+
+        val chunks = ArrayList<Quad>()
+        val casIds = listOf(10, 11, 12)
+        val keyRecs = listOf(
+            Triple(20, 10, "BITD"),
+            Triple(21, 11, "XMED"),
+            Triple(22, 12, "XMED"),
+        )
+        val cas = ByteBuffer.allocate(casIds.size * 4).order(ByteOrder.BIG_ENDIAN).apply {
+            for (id in casIds) putInt(id)
+        }.array()
+        // KEY* uses file endianness (little-endian for XFIR, tags reversed on disk)
+        val key = ByteBuffer.allocate(12 + keyRecs.size * 12).order(ByteOrder.LITTLE_ENDIAN).apply {
+            putShort(12).putShort(12).putInt(keyRecs.size).putInt(keyRecs.size)
+            for ((s, c, t) in keyRecs) {
+                putInt(s).putInt(c).put(t.reversed().toByteArray(Charsets.ISO_8859_1))
+            }
+        }.array()
+
+        chunks.add(Quad(103, "DRCF", drcf, 0))
+        chunks.add(Quad(101, "KEY*", key, 0))
+        chunks.add(Quad(100, "CAS*", cas, 0))
+        chunks.add(Quad(10, "CASt", makeCast(1, "Spr32", bm32Spec), 0))
+        chunks.add(Quad(11, "CASt", makeCast(15, "TxtD7", ByteArray(0)), 0))
+        chunks.add(Quad(12, "CASt", makeCast(15, "SplashGif", ByteArray(0)), 0))
+        chunks.add(Quad(20, "BITD", bm32Bitd, 0))
+        chunks.add(Quad(21, "XMED", xmedText, 0))
+        chunks.add(Quad(22, "XMED", gif89a, 0))
+
+        val fgei = ByteArrayOutputStream()
+        val abmpEnt = ByteArrayOutputStream()
+        for (c in chunks) {
+            val comp = zlibDeflate(c.payload)
+            val off = fgei.size().toLong()
+            fgei.write(comp)
+            abmpEnt.write(varint(c.rid.toLong()))
+            abmpEnt.write(varint(off))
+            abmpEnt.write(varint(comp.size.toLong()))
+            abmpEnt.write(varint(c.payload.size.toLong()))
+            abmpEnt.write(varint(0))
+            // XFIR reverses 4-char tags in ABMP
+            abmpEnt.write(c.tag.reversed().toByteArray(Charsets.ISO_8859_1))
+        }
+
+        val abmpUncomp = ByteArrayOutputStream().apply {
+            write(varint(0)); write(varint(0)); write(varint(chunks.size.toLong()))
+            write(abmpEnt.toByteArray())
+        }.toByteArray()
+        val abmpComp = ByteArrayOutputStream().apply {
+            write(varint(0)); write(varint(abmpUncomp.size.toLong()))
+            write(zlibDeflate(abmpUncomp))
+        }.toByteArray()
+        val fver = varint(0x500) + varint(1) + varint(1406)
+
+        val body = ByteArrayOutputStream().apply {
+            write("MDGF".toByteArray(Charsets.ISO_8859_1))
+            write("revF".toByteArray(Charsets.ISO_8859_1)); write(varint(fver.size.toLong())); write(fver)
+            write("PMBA".toByteArray(Charsets.ISO_8859_1)); write(varint(abmpComp.size.toLong())); write(abmpComp)
+            write("IEGF".toByteArray(Charsets.ISO_8859_1)); write(varint(0)); write(fgei.toByteArray())
+        }.toByteArray()
+
+        return ByteBuffer.allocate(8 + body.size).order(ByteOrder.LITTLE_ENDIAN)
+            .put("XFIR".toByteArray(Charsets.ISO_8859_1)).putInt(body.size).put(body).array()
     }
 
     private data class Quad(val rid: Int, val tag: String, val payload: ByteArray, val ctype: Int)

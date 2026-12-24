@@ -7,6 +7,12 @@ import java.nio.charset.Charset
 import java.security.MessageDigest
 import java.util.zip.Inflater
 
+enum class GameVariant(val id: String, val displayName: String, val defaultFilename: String) {
+    WBD2("wbd2", "Waterballoon Drop 2", "wbd2.dcr"),
+    WBD3("wbd3", "Waterballoon Drop 3", "waterballoon3.dcr"),
+    WBD4("wbd4", "Waterballoon Drop 4", "wbd4.dcr"),
+}
+
 data class ResourceEntry(
     val rid: Int,
     val offset: Long,
@@ -41,12 +47,14 @@ data class RichTextInfo(
 )
 
 data class SoundInfo(
+    val key: Int,
     val memberNum: Int,
     val name: String,
     val sndRid: Int,
     val compType: Int,
     val compSize: Int,
     val uncompSize: Int,
+    val castLib: Int = 1,
 )
 
 data class ScoreSprite(
@@ -69,13 +77,17 @@ data class DecodedImage(
 )
 
 /**
- * Clean-room Macromedia Director 6 Afterburner (.dcr) archive parser.
- * Zero Android dependencies so the entire parser and asset decoder are unit-tested on JVM.
+ * Clean-room Macromedia Director 6 & 7 Afterburner (.dcr) archive parser.
+ * Supports big-endian RIFX/FGDM (Director 6) and little-endian XFIR/MDGF (Director 7),
+ * multi-cast libraries (MCsL), 1/8/16/32-bit BITD sprites, RTE2 text masks,
+ * Director 7 XMED styled text + embedded GIF89a splashes, and SWA/MP3 audio streams.
  */
 class DcrArchive(private val data: ByteArray) {
     val size: Int = data.size
     val sha256: String = computeSha256(data)
 
+    var littleEndian: Boolean = false
+        private set
     var dirVersion: Int = 0
         private set
     var stageWidth: Int = 384
@@ -93,6 +105,8 @@ class DcrArchive(private val data: ByteArray) {
     val palettes: Map<Int, IntArray> get() = _palettes
     val bitmaps: Map<Int, BitmapInfo> get() = _bitmaps
     val richTexts: Map<Int, RichTextInfo> get() = _richTexts
+    val xmedTexts: Map<Int, String> get() = _xmedTexts
+    val embeddedGifs: Map<Int, ByteArray> get() = _embeddedGifs
     val texts: Map<Int, String> get() = _texts
     val sounds: Map<Int, SoundInfo> get() = _sounds
     val labels: Map<String, Int> get() = _labels
@@ -109,8 +123,11 @@ class DcrArchive(private val data: ByteArray) {
     private val _palettes = HashMap<Int, IntArray>()
     private val _bitmaps = LinkedHashMap<Int, BitmapInfo>()
     private val _richTexts = LinkedHashMap<Int, RichTextInfo>()
+    private val _xmedTexts = LinkedHashMap<Int, String>()
+    private val _embeddedGifs = LinkedHashMap<Int, ByteArray>()
     private val _texts = LinkedHashMap<Int, String>()
     private val _sounds = LinkedHashMap<Int, SoundInfo>()
+    private val _soundNameToKey = HashMap<String, Int>()
     private val _labels = LinkedHashMap<String, Int>()
     private val _frameSprites = HashMap<Int, List<ScoreSprite>>()
 
@@ -119,6 +136,23 @@ class DcrArchive(private val data: ByteArray) {
     }
 
     fun memberNumberByName(name: String): Int? = _nameToMember[name.lowercase()]
+
+    fun soundKeyByName(name: String): Int? = _soundNameToKey[name.lowercase()]
+
+    fun detectGameVariant(): GameVariant {
+        when (sha256) {
+            KNOWN_WBD2_SHA256 -> return GameVariant.WBD2
+            KNOWN_RETAIL_SHA256 -> return GameVariant.WBD3
+            KNOWN_WBD4_SHA256 -> return GameVariant.WBD4
+        }
+        if (stageWidth >= 500 || _nameToMember.containsKey("main activity db bonus round version")) {
+            return GameVariant.WBD4
+        }
+        if (_nameToMember.containsKey("newgame button1") && !_nameToMember.containsKey("lbndplane1")) {
+            return GameVariant.WBD2
+        }
+        return GameVariant.WBD3
+    }
 
     fun getChunk(rid: Int): ByteArray {
         val ent = _entries[rid] ?: error("Missing resource id $rid")
@@ -179,6 +213,24 @@ class DcrArchive(private val data: ByteArray) {
                     }
                 }
             }
+            32 -> {
+                val q = info.pitch / 4
+                for (y in 0 until h) {
+                    val rowOff = y * info.pitch
+                    val dstRow = y * w
+                    for (x in 0 until w) {
+                        val r = raw[rowOff + q + x].toInt() and 0xFF
+                        val g = raw[rowOff + 2 * q + x].toInt() and 0xFF
+                        val b = raw[rowOff + 3 * q + x].toInt() and 0xFF
+                        val rgb = (r shl 16) or (g shl 8) or b
+                        out[dstRow + x] = if (transparentBg && rgb == 0xFFFFFF) {
+                            rgb
+                        } else {
+                            (0xFF shl 24) or rgb
+                        }
+                    }
+                }
+            }
             1 -> {
                 for (y in 0 until h) {
                     val rowOff = y * info.pitch
@@ -206,7 +258,7 @@ class DcrArchive(private val data: ByteArray) {
         val bb = ByteBuffer.wrap(r2).order(ByteOrder.BIG_ENDIAN)
         val w = bb.short.toInt() and 0xFFFF
         val h = bb.short.toInt() and 0xFFFF
-        bb.short // bpp (4)
+        bb.short // bpp
         val rgb = (fgOverrideRgb ?: rt.fgRgb) and 0x00FFFFFF
         val out = IntArray(w * h)
         var pos = 6
@@ -232,8 +284,8 @@ class DcrArchive(private val data: ByteArray) {
         return DecodedImage(w, h, out)
     }
 
-    fun extractSoundMp3(memberNum: Int): ByteArray {
-        val sinfo = _sounds[memberNum] ?: return ByteArray(0)
+    fun extractSoundMp3(soundKey: Int): ByteArray {
+        val sinfo = _sounds[soundKey] ?: return ByteArray(0)
         val raw = getChunk(sinfo.sndRid)
         if (raw.isEmpty()) return ByteArray(0)
         val limit = minOf(128, raw.size - 1)
@@ -245,18 +297,37 @@ class DcrArchive(private val data: ByteArray) {
         return raw
     }
 
+    private fun readTag(buf: ByteArray, pos: Int): String {
+        val chars = CharArray(4)
+        if (littleEndian) {
+            chars[0] = (buf[pos + 3].toInt() and 0xFF).toChar()
+            chars[1] = (buf[pos + 2].toInt() and 0xFF).toChar()
+            chars[2] = (buf[pos + 1].toInt() and 0xFF).toChar()
+            chars[3] = (buf[pos].toInt() and 0xFF).toChar()
+        } else {
+            chars[0] = (buf[pos].toInt() and 0xFF).toChar()
+            chars[1] = (buf[pos + 1].toInt() and 0xFF).toChar()
+            chars[2] = (buf[pos + 2].toInt() and 0xFF).toChar()
+            chars[3] = (buf[pos + 3].toInt() and 0xFF).toChar()
+        }
+        return String(chars)
+    }
+
     private fun parse() {
         require(data.size >= 12) { "File too small to be a Director .dcr archive" }
         val magic = String(data, 0, 4, Charsets.ISO_8859_1)
-        val codec = String(data, 8, 4, Charsets.ISO_8859_1)
-        require(magic == "RIFX" && codec == "FGDM") {
-            "Expected big-endian RIFX/FGDM Afterburner movie, got $magic/$codec"
+        littleEndian = when (magic) {
+            "RIFX" -> false
+            "XFIR" -> true
+            else -> throw IllegalArgumentException("Expected RIFX or XFIR Director archive, got $magic")
         }
+        val codec = readTag(data, 8)
+        require(codec == "FGDM") { "Expected FGDM Afterburner movie, got $codec" }
 
         val topChunks = HashMap<String, ByteArray>()
         val posRef = IntArray(1) { 12 }
         while (posRef[0] + 4 <= data.size) {
-            val tag = String(data, posRef[0], 4, Charsets.ISO_8859_1)
+            val tag = readTag(data, posRef[0])
             posRef[0] += 4
             val clen = readVarint(data, posRef).toInt()
             if (tag == "FGEI") {
@@ -271,15 +342,15 @@ class DcrArchive(private val data: ByteArray) {
             val p = IntArray(1) { 0 }
             val v = readVarint(fver, p).toInt()
             if (v >= 0x401 && p[0] < fver.size) {
-                readVarint(fver, p) // imapVer
+                readVarint(fver, p)
                 dirVersion = readVarint(fver, p).toInt()
             }
         }
 
         val abmpRaw = topChunks["ABMP"] ?: error("Missing ABMP chunk")
         val pAbmp = IntArray(1) { 0 }
-        readVarint(abmpRaw, pAbmp) // compType
-        readVarint(abmpRaw, pAbmp) // uncompLen
+        readVarint(abmpRaw, pAbmp)
+        readVarint(abmpRaw, pAbmp)
         val abmp = zlibInflate(abmpRaw.copyOfRange(pAbmp[0], abmpRaw.size))
         val pRes = IntArray(1) { 0 }
         readVarint(abmp, pRes)
@@ -291,7 +362,7 @@ class DcrArchive(private val data: ByteArray) {
             val compSz = readVarint(abmp, pRes).toInt()
             val uncompSz = readVarint(abmp, pRes).toInt()
             val ctype = readVarint(abmp, pRes).toInt()
-            val tag = String(abmp, pRes[0], 4, Charsets.ISO_8859_1)
+            val tag = readTag(abmp, pRes[0])
             pRes[0] += 4
             _entries[rid] = ResourceEntry(rid, offset, compSz, uncompSz, ctype, tag)
         }
@@ -310,7 +381,7 @@ class DcrArchive(private val data: ByteArray) {
         }
 
         parseDrcf()
-        parseKeyAndCast()
+        parseKeyAndCasts()
         parseLabels()
         parseScore()
     }
@@ -333,10 +404,12 @@ class DcrArchive(private val data: ByteArray) {
         }
     }
 
-    private fun parseKeyAndCast() {
+    private fun parseKeyAndCasts() {
+        val fileOrder = if (littleEndian) ByteOrder.LITTLE_ENDIAN else ByteOrder.BIG_ENDIAN
+        val casOwners = HashMap<Int, Int>()
         findFirst("KEY*")?.let { keyRid ->
             val kb = getChunk(keyRid)
-            val bb = ByteBuffer.wrap(kb).order(ByteOrder.BIG_ENDIAN)
+            val bb = ByteBuffer.wrap(kb).order(fileOrder)
             val entrySz = bb.short.toInt() and 0xFFFF
             bb.short
             bb.int
@@ -345,22 +418,33 @@ class DcrArchive(private val data: ByteArray) {
                 val off = 12 + i * entrySz
                 val secId = bb.getInt(off)
                 val castId = bb.getInt(off + 4)
-                val tag = String(kb, off + 8, 4, Charsets.ISO_8859_1)
+                val tag = readTag(kb, off + 8)
                 keyMap[castId to tag] = secId
+                if (tag == "CAS*") casOwners[castId] = secId
             }
         }
 
-        val casRid = findFirst("CAS*") ?: return
+        val allCas = _entries.values.filter { it.tag == "CAS*" }.map { it.rid }
+        if (allCas.isEmpty()) return
+        val primaryCas = casOwners[1024] ?: allCas.first()
+        val secondaryCasts = allCas.filter { it != primaryCas }
+        val macRoman = runCatching { Charset.forName("MacRoman") }.getOrElse { Charsets.ISO_8859_1 }
+
+        loadCastTable(primaryCas, castLib = 1, primary = true, macRoman = macRoman)
+        secondaryCasts.forEachIndexed { idx, casRid ->
+            loadCastTable(casRid, castLib = idx + 2, primary = false, macRoman = macRoman)
+        }
+    }
+
+    private fun loadCastTable(casRid: Int, castLib: Int, primary: Boolean, macRoman: Charset) {
         val cb = getChunk(casRid)
         val cbb = ByteBuffer.wrap(cb).order(ByteOrder.BIG_ENDIAN)
         for (i in 0 until cb.size / 4) {
             val crid = cbb.getInt(i * 4)
-            if (crid != 0) _memberToCast[i + 1] = crid
-        }
+            if (crid == 0 || !_entries.containsKey(crid)) continue
+            val mnum = i + 1
+            if (primary) _memberToCast[mnum] = crid
 
-        val macRoman = runCatching { Charset.forName("MacRoman") }.getOrElse { Charsets.ISO_8859_1 }
-
-        for ((mnum, crid) in _memberToCast) {
             val raw = getChunk(crid)
             if (raw.size < 12) continue
             val bb = ByteBuffer.wrap(raw).order(ByteOrder.BIG_ENDIAN)
@@ -370,15 +454,30 @@ class DcrArchive(private val data: ByteArray) {
             val info = raw.copyOfRange(12, 12 + infoLen)
             val spec = raw.copyOfRange(12 + infoLen, 12 + infoLen + specLen)
             val name = parseCastName(info, macRoman)
-            _memberTypes[mnum] = ctype
-            _memberNames[mnum] = name
-            if (name.isNotEmpty() && !_nameToMember.containsKey(name.lowercase())) {
-                _nameToMember[name.lowercase()] = mnum
+
+            if (primary) {
+                _memberTypes[mnum] = ctype
+                _memberNames[mnum] = name
+                if (name.isNotEmpty() && !_nameToMember.containsKey(name.lowercase())) {
+                    _nameToMember[name.lowercase()] = mnum
+                }
             }
+
+            if (ctype == 6) {
+                val sndRid = keyMap[crid to "snd "] ?: continue
+                val ent = _entries[sndRid] ?: continue
+                val key = if (primary) mnum else (castLib * 100_000 + mnum)
+                _sounds[key] = SoundInfo(key, mnum, name, sndRid, ent.compType, ent.compSize, ent.uncompSize, castLib)
+                if (name.isNotEmpty()) _soundNameToKey[name.lowercase()] = key
+                continue
+            }
+
+            if (!primary) continue
 
             when (ctype) {
                 4 -> {
                     val clutRid = keyMap[crid to "CLUT"] ?: continue
+                    if (!_entries.containsKey(clutRid)) continue
                     val clut = getChunk(clutRid)
                     val pbb = ByteBuffer.wrap(clut).order(ByteOrder.BIG_ENDIAN)
                     val count = clut.size / 6
@@ -393,33 +492,34 @@ class DcrArchive(private val data: ByteArray) {
                 }
                 1 -> {
                     val bitdRid = keyMap[crid to "BITD"] ?: continue
-                    if (specLen >= 22) {
-                        val sbb = ByteBuffer.wrap(spec).order(ByteOrder.BIG_ENDIAN)
-                        val pitchRaw = sbb.short.toInt() and 0xFFFF
-                        val top = sbb.short.toInt()
-                        val left = sbb.short.toInt()
-                        val bottom = sbb.short.toInt()
-                        val right = sbb.short.toInt()
-                        val regY = sbb.getShort(18).toInt()
-                        val regX = sbb.getShort(20).toInt()
-                        val bpp = if (specLen >= 24) sbb.getShort(22).toInt() and 0xFFFF else 1
-                        val palId = if (specLen >= 28) sbb.getShort(26).toInt() else 0
-                        _bitmaps[mnum] = BitmapInfo(
-                            memberNum = mnum,
-                            name = name,
-                            width = right - left,
-                            height = bottom - top,
-                            regX = regX - left,
-                            regY = regY - top,
-                            bpp = bpp,
-                            pitch = pitchRaw and 0x7FFF,
-                            paletteId = palId,
-                            bitdRid = bitdRid,
-                        )
-                    }
+                    if (!_entries.containsKey(bitdRid) || specLen < 22) continue
+                    val sbb = ByteBuffer.wrap(spec).order(ByteOrder.BIG_ENDIAN)
+                    val pitchRaw = sbb.short.toInt() and 0xFFFF
+                    val top = sbb.short.toInt()
+                    val left = sbb.short.toInt()
+                    val bottom = sbb.short.toInt()
+                    val right = sbb.short.toInt()
+                    val regY = sbb.getShort(18).toInt()
+                    val regX = sbb.getShort(20).toInt()
+                    val rawBpp = if (specLen >= 24) (spec[23].toInt() and 0xFF) else 1
+                    val bpp = if (rawBpp == 0) 1 else rawBpp
+                    val palId = if (specLen >= 28) sbb.getShort(26).toInt() else 0
+                    _bitmaps[mnum] = BitmapInfo(
+                        memberNum = mnum,
+                        name = name,
+                        width = right - left,
+                        height = bottom - top,
+                        regX = regX - left,
+                        regY = regY - top,
+                        bpp = bpp,
+                        pitch = pitchRaw and 0x7FFF,
+                        paletteId = palId,
+                        bitdRid = bitdRid,
+                    )
                 }
                 3 -> {
                     val stxtRid = keyMap[crid to "STXT"] ?: continue
+                    if (!_entries.containsKey(stxtRid)) continue
                     val sb = getChunk(stxtRid)
                     if (sb.size >= 12) {
                         val sbb = ByteBuffer.wrap(sb).order(ByteOrder.BIG_ENDIAN)
@@ -433,7 +533,8 @@ class DcrArchive(private val data: ByteArray) {
                 12 -> {
                     val r1Rid = keyMap[crid to "RTE1"]
                     val r2Rid = keyMap[crid to "RTE2"] ?: continue
-                    val txt = if (r1Rid != null) String(getChunk(r1Rid), macRoman) else ""
+                    if (!_entries.containsKey(r2Rid)) continue
+                    val txt = if (r1Rid != null && _entries.containsKey(r1Rid)) String(getChunk(r1Rid), macRoman) else ""
                     val fgRgb = if (specLen >= 28) {
                         ((spec[25].toInt() and 0xFF) shl 16) or
                             ((spec[26].toInt() and 0xFF) shl 8) or
@@ -450,10 +551,15 @@ class DcrArchive(private val data: ByteArray) {
                         _richTexts[mnum] = RichTextInfo(mnum, name, txt, w, h, bpp, fgRgb, r2Rid)
                     }
                 }
-                6 -> {
-                    val sndRid = keyMap[crid to "snd "] ?: continue
-                    val ent = _entries[sndRid] ?: continue
-                    _sounds[mnum] = SoundInfo(mnum, name, sndRid, ent.compType, ent.compSize, ent.uncompSize)
+                15 -> {
+                    val xrid = keyMap[crid to "XMED"] ?: continue
+                    if (!_entries.containsKey(xrid)) continue
+                    val xb = getChunk(xrid)
+                    if (isGifHeader(xb)) {
+                        _embeddedGifs[mnum] = xb
+                    } else {
+                        extractXmedText(xb, macRoman)?.let { _xmedTexts[mnum] = it }
+                    }
                 }
             }
         }
@@ -563,8 +669,12 @@ class DcrArchive(private val data: ByteArray) {
     }
 
     companion object {
+        const val KNOWN_WBD2_SHA256 = "afc74206e00e4c117c8bcfa263588dd2a06d4e156f846b05bdc00547489a2cae"
         const val KNOWN_RETAIL_SHA256 = "2ce532c96ac7f11594150c041a221a42953e2b2edc4f9a7e1f9358ae5e2e26e7"
+        const val KNOWN_WBD4_SHA256 = "825f200d495031aeb034e6afb3b7694a17ff44a1e7ab81b23d2109cea2fcedce"
         const val KNOWN_RETAIL_SIZE = 495470
+
+        val KNOWN_RETAIL_HASHES = setOf(KNOWN_WBD2_SHA256, KNOWN_RETAIL_SHA256, KNOWN_WBD4_SHA256)
 
         private val MAC_SYSTEM_PALETTE: IntArray = IntArray(256).apply {
             val steps = intArrayOf(255, 204, 153, 102, 51, 0)
@@ -577,6 +687,37 @@ class DcrArchive(private val data: ByteArray) {
                 this[idx++] = (v shl 16) or (v shl 8) or v
             }
             this[255] = 0
+        }
+
+        private fun isGifHeader(b: ByteArray): Boolean {
+            if (b.size < 6) return false
+            val hdr = String(b, 0, 6, Charsets.ISO_8859_1)
+            return hdr == "GIF87a" || hdr == "GIF89a"
+        }
+
+        fun extractXmedText(raw: ByteArray, charset: Charset): String? {
+            val needle = byteArrayOf(0x03, '0'.code.toByte(), '0'.code.toByte(), '0'.code.toByte(), '2'.code.toByte())
+            var idx = -1
+            outer@ for (i in 0..raw.size - needle.size) {
+                for (j in needle.indices) {
+                    if (raw[i + j] != needle[j]) continue@outer
+                }
+                idx = i
+                break
+            }
+            if (idx < 0) return null
+            var zero = idx + needle.size
+            while (zero < raw.size && raw[zero].toInt() != 0) zero++
+            if (zero + 2 >= raw.size) return null
+            var comma = zero + 1
+            val limit = minOf(raw.size, zero + 16)
+            while (comma < limit && raw[comma] != ','.code.toByte()) comma++
+            if (comma >= limit) return null
+            val hexStr = String(raw, zero + 1, comma - (zero + 1), Charsets.ISO_8859_1)
+            val len = hexStr.toIntOrNull(16) ?: return null
+            val start = comma + 1
+            if (len < 0 || start + len > raw.size) return null
+            return String(raw, start, len, charset).replace('\r', '\n')
         }
 
         fun readVarint(buf: ByteArray, posRef: IntArray): Long {
