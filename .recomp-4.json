@@ -1,13 +1,13 @@
 {
   "$schema": "https://recomp.fyi/schema/v1.json",
-  "game": "Waterballoon Drop 1",
+  "game": "Waterballoon Drop 1 (The 3D Joe Game)",
   "system": "Macromedia Shockwave",
   "type": "port",
   "original": {
     "revision": "Director 5.0",
     "sha1": "595244cdafaadb69d47f209cb59195e871d71586"
   },
-  "project": "OpenWaterballoonDrop3",
+  "project": "OpenWaterballoonDrop",
   "status": "released",
   "targets": [
     "Android",
@@ -25,16 +25,16 @@
   "links": [
     {
       "label": "Project releases",
-      "url": "https://github.com/CodaLilitari/OpenWaterballoonDrop3/releases"
+      "url": "https://github.com/CodaLilitari/OpenWaterballoonDrop/releases"
     },
     {
       "label": "Game mechanics",
-      "url": "https://github.com/CodaLilitari/OpenWaterballoonDrop3/blob/main/docs/mechanics.md"
+      "url": "https://github.com/CodaLilitari/OpenWaterballoonDrop/blob/main/docs/mechanics.md"
     },
     {
       "label": "File formats",
-      "url": "https://github.com/CodaLilitari/OpenWaterballoonDrop3/blob/main/docs/formats.md"
+      "url": "https://github.com/CodaLilitari/OpenWaterballoonDrop/blob/main/docs/formats.md"
     }
   ],
-  "notes": "Select your own 3DJROOF.dcr (295,977 bytes, March 1997) in the player. The first game has five levels with eggs, tomatoes, and seven targets. All four games share one app. Each works independently with its own file. Desktop support starts with the 0.4.0 source. macOS remains untested."
+  "notes": "Select your own 3DJROOF.dcr (295,977 bytes, March 1997) in the player. The first game has five levels with eggs, tomatoes, and seven targets. All four games share one app. Each works independently with its own file. Version 0.4.0 adds Windows x64 and a Java 17+ desktop player. Interactive macOS play remains unverified."
 }

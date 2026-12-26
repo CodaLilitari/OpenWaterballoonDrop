@@ -10,6 +10,8 @@
 *.ico binary
 *.ps1 text eol=lf
 NOTICE text eol=lf
+LICENSE text eol=lf
+android/desktop/src/dist/third-party/JetBrains.txt text eol=lf
 android/desktop/src/dist/PLAY.txt text eol=lf
 gradlew text eol=lf
 gradlew.bat -text

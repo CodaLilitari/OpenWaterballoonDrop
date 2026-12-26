@@ -32,4 +32,4 @@ Scores, sound preference, and game paths stay on this computer in
 .openwaterballoondrop/library.properties under your home folder.
 
 Project and source code
-https://github.com/CodaLilitari/OpenWaterballoonDrop3
+https://github.com/CodaLilitari/OpenWaterballoonDrop

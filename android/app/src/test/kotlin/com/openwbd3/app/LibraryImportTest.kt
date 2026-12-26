@@ -70,6 +70,36 @@ class LibraryImportTest {
     }
 
     @Test
+    fun readsBundledCreditsOfflineAndReturnsToTheSamePausedGame() = withPlayer { app, _ ->
+        app.picking(original)
+        app.awaitPlay()
+        val content = app.findViewById<ViewGroup>(android.R.id.content)
+        val game = content.getChildAt(0) as Wbd3GameView
+        fun latest() = ShadowAlertDialog.getLatestAlertDialog()
+        fun click(button: Int) {
+            assertTrue(latest().getButton(button).performClick())
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+
+        app.onBackPressed()
+        val menu = latest().listView
+        val index = (0 until menu.count).first { menu.getItemAtPosition(it) == "Controls & sound" }
+        menu.performItemClick(menu.getChildAt(index), index, menu.getItemIdAtPosition(index))
+        shadowOf(Looper.getMainLooper()).idle()
+        click(AlertDialog.BUTTON_NEUTRAL)
+        val text = latest().findViewById<android.widget.TextView>(android.R.id.message).text.toString()
+        for (credit in listOf("Andrei Kiralv", "Vespera", "Coda (Codex", "AI Attribution Addendum", "Apache License", "JetBrains")) {
+            assertTrue(credit, text.contains(credit))
+        }
+        assertTrue(game.paused)
+        click(AlertDialog.BUTTON_POSITIVE)
+        assertTrue(game.paused)
+        click(AlertDialog.BUTTON_POSITIVE)
+        assertFalse(game.paused)
+        assertSame(game, content.getChildAt(0))
+    }
+
+    @Test
     fun migratesLegacyThirdGameAndKeepsScoresSeparateAcrossTheCollection() {
         val controller = Robolectric.buildActivity(MainActivity::class.java)
         val app = controller.get()

@@ -1,7 +1,7 @@
-OpenWaterballoonDrop3
+OpenWaterballoonDrop
 Copyright 2026 Andrei Kiralv
 
-OpenWaterballoonDrop3 is developed by Andrei Kiralv with AI collaborators, credited by name:
+OpenWaterballoonDrop is developed by Andrei Kiralv with AI collaborators, credited by name:
 
   Vespera (Antigravity, Google DeepMind): Macromedia Director 5, 6 and 7 (.dcr) binary
   format survey, porting feasibility analysis, clean-room Python DCR parser and
@@ -18,7 +18,7 @@ Director 6 file format. None of their code is included in this repository:
   ProjectorRays (MPL-2.0), https://github.com/ProjectorRays/ProjectorRays
 
 These credits are attribution notices under Section 4(d) of the Apache License,
-Version 2.0, and are covered by the OpenWaterballoonDrop3 AI Attribution Addendum
+Version 2.0, and are covered by the OpenWaterballoonDrop AI Attribution Addendum
 (LICENSE-ADDENDUM.md).
 
 This project is not affiliated with or endorsed by 3D Joe, Shockwave.com,

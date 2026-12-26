@@ -11,4 +11,7 @@
     <string name="best_score">Best %1$,d</string>
     <string name="drop_number">Drop %1$s</string>
     <string name="loading">Opening game…</string>
+    <string name="credits">Credits</string>
+    <string name="credits_title">Credits &amp; licenses</string>
+    <string name="back_to_options">Back to options</string>
 </resources>

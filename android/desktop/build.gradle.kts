@@ -33,5 +33,6 @@ tasks.distZip {
 }
 
 tasks.test {
+    inputs.property("windowSmokeTest", System.getenv("WBD_WINDOW_TEST").orEmpty())
     inputs.property("isolatedWindow", System.getenv("WBD_XVFB_TEST").orEmpty())
 }

@@ -14,7 +14,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "OpenWaterballoonDrop3"
+rootProject.name = "OpenWaterballoonDrop"
 include(":core", ":desktop")
 // Explicit SDK-free builds also work on machines with a stale local.properties.
 if (!providers.gradleProperty("desktopOnly").isPresent) include(":app")

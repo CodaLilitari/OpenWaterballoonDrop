@@ -2,7 +2,7 @@
 
 **Choose Drop 1 and import your copy of `3DJROOF.dcr`.** This 1997 Shockwave game starts on its title screen. Tap Play or press Space to start. Down or S stops horizontal movement. On Android the corresponding button reads **STOP**. Both edges of this roof are safe.
 
-Vespera added support for this Director 5 movie to [v0.3.0](https://github.com/CodaLilitari/OpenWaterballoonDrop3/releases/tag/v0.3.0). The 0.4.0 source brings the same five levels to desktop. The [format notes](formats.md) describe the score, system palette and Macintosh sound effects. [Gameplay notes](mechanics.md) describe the targets and timing.
+Vespera added support for this Director 5 movie to [v0.3.0](https://github.com/CodaLilitari/OpenWaterballoonDrop/releases/tag/v0.3.0). Version 0.4.0 brings the same five levels to desktop. The [format notes](formats.md) describe the score, system palette and Macintosh sound effects. [Gameplay notes](mechanics.md) describe the targets and timing.
 
 ## Evidence
 
@@ -13,6 +13,6 @@ Vespera added support for this Director 5 movie to [v0.3.0](https://github.com/C
 
 ## Check your copy
 
-Run `python3 tools/wbd3_dcr.py identify /path/to/3DJROOF.dcr` from the source tree. The [catalog](../data/known-files.json) records **295,977 bytes** and SHA-256 `5bef5b3781b51426643893e855e390bf49fd220a7300b986afa35d8438af2913`. A matching file returns `"verified_game": "wbd1"`. The historical digest is the base32 form of the SHA-1 in [the first game's manifest](https://github.com/CodaLilitari/OpenWaterballoonDrop3/blob/main/.recomp-4.json).
+Run `python3 tools/wbd3_dcr.py identify /path/to/3DJROOF.dcr` from the source tree. The [catalog](../data/known-files.json) records **295,977 bytes** and SHA-256 `5bef5b3781b51426643893e855e390bf49fd220a7300b986afa35d8438af2913`. A matching file returns `"verified_game": "wbd1"`. The historical digest is the base32 form of the SHA-1 in [the first game's manifest](https://github.com/CodaLilitari/OpenWaterballoonDrop/blob/main/.recomp-4.json).
 
 To exercise the original movie in the optional tests, set `WBD1_DCR` to its absolute path. Running without it still exercises generated Director 5 movie data, such as frame changes, PCM conversion and the rooftop controls. Game data stays outside the repository.

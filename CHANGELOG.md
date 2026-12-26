@@ -1,7 +1,8 @@
 # Changes
 
-## 0.4.0 — unreleased
+## [0.4.0](https://github.com/CodaLilitari/OpenWaterballoonDrop/releases/tag/v0.4.0) — 26 December 2026
 
+- The project is now **OpenWaterballoonDrop**. Existing app IDs, library locations and high scores are unchanged. Android includes the credits and license text under **OPTS → Credits**.
 - Play all four games on Android and desktop. The Windows x64 ZIP includes a private Java runtime. The Java ZIP works with a graphical Java 17+ installation.
 - Pick games 1–4 by number or drag a movie onto the desktop player. Use a keyboard and mouse, switch to full screen and resume a paused round from the library.
 - See each game's best score and last-played status on the Android and desktop launchers. Use the compact two-column layout on narrow phones.
@@ -13,8 +14,8 @@
 ## 0.3.0
 
 - Vespera added the original [1997 game](docs/first-game.md), a four-game Android library, Director 5 support and a manifest for each classic game.
-- See the [published Android release](https://github.com/CodaLilitari/OpenWaterballoonDrop3/releases/tag/v0.3.0).
+- See the [published Android release](https://github.com/CodaLilitari/OpenWaterballoonDrop/releases/tag/v0.3.0).
 
 ## Earlier versions
 
-See the [release history](https://github.com/CodaLilitari/OpenWaterballoonDrop3/releases).
+See the [release history](https://github.com/CodaLilitari/OpenWaterballoonDrop/releases).

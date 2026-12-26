@@ -16,9 +16,11 @@ import java.awt.event.KeyEvent.*
 import java.nio.file.Files
 import java.util.concurrent.FutureTask
 import javax.swing.JButton
+import javax.swing.JDialog
+import javax.swing.JOptionPane
 import javax.swing.SwingUtilities
 
-/** Only run with an isolated virtual display. Never send input to a developer's desktop. */
+/** Opt-in window checks. Only the Xvfb test sends input, on an isolated display. */
 class WindowTest {
     @get:Rule val temp = TemporaryFolder()
 
@@ -29,11 +31,47 @@ class WindowTest {
     }
 
     private fun waitFor(label: String, check: () -> Boolean) {
-        repeat(120) {
+        repeat(300) {
             if (edt(check)) return
             Thread.sleep(25)
         }
         fail("Timed out waiting for $label")
+    }
+
+    @Test fun openAllFourMoviesInOneDesktopWindow() {
+        assumeTrue(System.getenv("WBD_WINDOW_TEST") == "1")
+        assertFalse("A graphical JDK is required", GraphicsEnvironment.isHeadless())
+        val library = Library(temp.root.toPath())
+        val movies = GameVariant.entries.associateWith { game ->
+            Files.write(temp.newFile(game.defaultFilename).toPath(),
+                SyntheticDcrBuilder.build(true, variant = game))
+        }
+        val app = edt { DesktopApp(library).apply { open(movies.getValue(GameVariant.WBD1)) } }
+        try {
+            for ((game, file) in movies) {
+                if (game != GameVariant.WBD1) edt { app.load(file) }
+                // Synthetic movies have no retail fingerprint. Confirm the actual import dialog.
+                waitFor("$game edition prompt") {
+                    val dialog = app.window.ownedWindows.filterIsInstance<JDialog>()
+                        .singleOrNull { it.isShowing && it.title == "Unrecognized edition" }
+                        ?: return@waitFor false
+                    val pane = dialog.contentPane.components.filterIsInstance<JOptionPane>().single()
+                    assertTrue(pane.message.toString().contains(game.displayName))
+                    pane.value = JOptionPane.YES_OPTION
+                    true
+                }
+                waitFor("$game in the main window") {
+                    app.window.isShowing && app.current?.engine?.gameVariant == game &&
+                        app.window.contentPane === app.current && app.current?.isShowing == true
+                }
+                edt {
+                    assertTrue(app.window.title.contains(game.displayName))
+                    assertEquals(file, library.path(game))
+                }
+            }
+        } finally {
+            edt { app.window.dispose() }
+        }
     }
 
     @Test fun playAndSwitchUsingTheRealWindow() {

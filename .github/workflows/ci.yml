@@ -13,56 +13,76 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: python3 -m unittest discover -s tests -v
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
-      - uses: gradle/actions/setup-gradle@v4
+          cache: gradle
       - name: Test controls in an isolated display and build both targets
         working-directory: android
         run: |
-          WBD_XVFB_TEST=1 xvfb-run -a -s "-screen 0 1280x900x24" ./gradlew \
+          WBD_WINDOW_TEST=1 WBD_XVFB_TEST=1 xvfb-run -a -s "-screen 0 1280x900x24" ./gradlew \
             :core:test :desktop:test :desktop:distZip :app:testDebugUnitTest \
             :app:testPreviewUnitTest :app:lintDebug :app:lintPreview \
             :app:assembleDebug :app:assemblePreview --stacktrace
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: desktop-java
           path: android/desktop/build/distributions/OpenWaterballoonDrop-desktop.zip
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+          compression-level: 0
+      - uses: actions/upload-artifact@v7
         with:
-          name: OpenWaterballoonDrop3-debug-apk
+          name: OpenWaterballoonDrop-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+          compression-level: 0
+      - uses: actions/upload-artifact@v7
         with:
-          name: OpenWaterballoonDrop3-preview-apk
+          name: OpenWaterballoonDrop-preview-apk
           path: android/app/build/outputs/apk/preview/app-preview.apk
           if-no-files-found: error
+          compression-level: 0
 
-  windows:
-    runs-on: windows-latest
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      WBD_WINDOW_TEST: "1"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
-      - uses: gradle/actions/setup-gradle@v4
+          cache: gradle
+      - name: Open all four test movies on macOS and build the Java player
+        if: runner.os == 'macOS'
+        working-directory: android
+        run: ./gradlew -PdesktopOnly :desktop:test :desktop:distZip
       - name: Test and package Windows with a private runtime
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           .\android\gradlew.bat -p android -PdesktopOnly :desktop:test :desktop:installDist
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           .\tools\package-windows.ps1 -Distribution android\desktop\build\install\OpenWaterballoonDrop -OutputDirectory "$env:RUNNER_TEMP\portable"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'Windows'
         with:
           name: desktop-windows
           path: ${{ runner.temp }}/portable/OpenWaterballoonDrop-Windows.zip
           if-no-files-found: error
+          compression-level: 0

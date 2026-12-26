@@ -7,7 +7,7 @@
     "revision": "Director 7.0",
     "sha1": "7411a8667705e125302d94a6e1390ee6b112f9ce"
   },
-  "project": "OpenWaterballoonDrop3",
+  "project": "OpenWaterballoonDrop",
   "status": "released",
   "targets": [
     "Android",
@@ -25,16 +25,16 @@
   "links": [
     {
       "label": "Project releases",
-      "url": "https://github.com/CodaLilitari/OpenWaterballoonDrop3/releases"
+      "url": "https://github.com/CodaLilitari/OpenWaterballoonDrop/releases"
     },
     {
       "label": "Game mechanics",
-      "url": "https://github.com/CodaLilitari/OpenWaterballoonDrop3/blob/main/docs/mechanics.md"
+      "url": "https://github.com/CodaLilitari/OpenWaterballoonDrop/blob/main/docs/mechanics.md"
     },
     {
       "label": "File formats",
-      "url": "https://github.com/CodaLilitari/OpenWaterballoonDrop3/blob/main/docs/formats.md"
+      "url": "https://github.com/CodaLilitari/OpenWaterballoonDrop/blob/main/docs/formats.md"
     }
   ],
-  "notes": "Select your own wbd4.dcr (1,088,942 bytes) in the player. The fourth game has six levels, including the double-score bonus round. All four games share one app. Each works independently with its own file. Desktop support starts with the 0.4.0 source. macOS remains untested."
+  "notes": "Select your own wbd4.dcr (1,088,942 bytes) in the player. The fourth game has six levels, including the double-score bonus round. All four games share one app. Each works independently with its own file. Version 0.4.0 adds Windows x64 and a Java 17+ desktop player. Interactive macOS play remains unverified."
 }

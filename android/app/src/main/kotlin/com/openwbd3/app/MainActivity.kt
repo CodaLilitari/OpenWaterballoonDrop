@@ -345,6 +345,7 @@ class MainActivity : Activity() {
         val adapter = ArrayAdapter(builder.context, android.R.layout.simple_list_item_1, labels().toMutableList())
         val dialog = builder.setTitle("Controls & sound")
             .setAdapter(adapter, null)
+            .setNeutralButton(R.string.credits) { _, _ -> showCreditsDialog() }
             .setPositiveButton("Done") { _, _ -> resumeGame() }
             .setOnCancelListener { resumeGame() }
             .show()
@@ -363,6 +364,19 @@ class MainActivity : Activity() {
             adapter.addAll(labels())
             adapter.notifyDataSetChanged()
         }
+    }
+
+    private fun showCreditsDialog() {
+        val notices = listOf("NOTICE", "LICENSE-ADDENDUM.md", "JetBrains.txt", "LICENSE")
+            .joinToString("\n\n") { name ->
+                resources.assets.open("legal/$name").bufferedReader().use { it.readText().trim() }
+            }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.credits_title)
+            .setMessage(notices)
+            .setPositiveButton(R.string.back_to_options) { _, _ -> showSettingsDialog() }
+            .setOnCancelListener { showSettingsDialog() }
+            .show()
     }
 
     private fun promptHighScoreName(score: Int) {
