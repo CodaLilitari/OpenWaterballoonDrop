@@ -47,15 +47,14 @@ class DcrAndroidAssets(
         for (sid in SoundId.values()) {
             val skey = archive.soundKeyByName(sid.castName) ?: continue
             if (!archive.sounds.containsKey(skey)) continue
-            val mp3File = File(sfxCacheDir, "snd_$skey.mp3")
-            if (!mp3File.exists() || mp3File.length() == 0L) {
-                val mp3Bytes = archive.extractSoundMp3(skey)
-                if (mp3Bytes.isNotEmpty()) {
-                    mp3File.writeBytes(mp3Bytes)
-                }
+            val extracted = archive.extractSoundAudio(skey)
+            if (extracted.bytes.isEmpty()) continue
+            val sndFile = File(sfxCacheDir, "snd_$skey.${extracted.format}")
+            if (!sndFile.exists() || sndFile.length() == 0L) {
+                sndFile.writeBytes(extracted.bytes)
             }
-            if (mp3File.exists() && mp3File.length() > 0L) {
-                val spId = soundPool.load(mp3File.absolutePath, 1)
+            if (sndFile.exists() && sndFile.length() > 0L) {
+                val spId = soundPool.load(sndFile.absolutePath, 1)
                 if (spId != 0) soundIdMap[sid] = spId
             }
         }

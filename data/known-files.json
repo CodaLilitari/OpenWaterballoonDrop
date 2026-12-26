@@ -1,6 +1,24 @@
 {
-  "schema": "openwbd3-known-files-v2",
+  "schema": "openwbd3-known-files-v3",
   "supported_titles": [
+    {
+      "game_id": "wbd1",
+      "title": "Waterballoon Drop 1 (The 3D Joe Game)",
+      "developer": "3D Joe (http://www.3djoe.com/)",
+      "publisher": "3D Joe",
+      "production_date": "1997-03",
+      "original_url": "http://www.3djoe.com/3DJROOF.dcr",
+      "filename": "3DJROOF.dcr",
+      "platform": "Macromedia Director 5.0 / Shockwave (Afterburner RIFX/FGDM)",
+      "director_version_raw": 1217,
+      "stage_width": 384,
+      "stage_height": 264,
+      "frame_rate_fps": 15,
+      "size_bytes": 295977,
+      "sha256": "5bef5b3781b51426643893e855e390bf49fd220a7300b986afa35d8438af2913",
+      "sha1_base32_wayback": "LFJEJTNPVLNWTVD7ECOLLEMV5BY5OFMG",
+      "levels": 5
+    },
     {
       "game_id": "wbd2",
       "title": "Waterballoon Drop 2",

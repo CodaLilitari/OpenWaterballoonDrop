@@ -193,6 +193,12 @@ class TestDcrParser(unittest.TestCase):
         raw = b"\x00\x01\x030002extra\x00a,Hello WBD4\x00"
         self.assertEqual(wbd3_dcr.extract_xmed_text(raw), "Hello WBD4")
 
+    def test_optional_retail_wbd1_dcr(self) -> None:
+        dcr_path = os.environ.get("WBD1_DCR")
+        if not dcr_path:
+            self.skipTest("Set WBD1_DCR=/path/to/3DJROOF.dcr to verify retail WBD1 archive")
+        self.assertEqual(wbd3_dcr.cmd_verify(dcr_path), 0)
+
     def test_optional_retail_dcr(self) -> None:
         dcr_path = os.environ.get("WBD3_DCR")
         if not dcr_path:

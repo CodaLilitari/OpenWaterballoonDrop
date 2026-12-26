@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Clean-room Macromedia Director 6 & 7 (.dcr) parser, verifier, and extractor
-for OpenWaterballoonDrop (Waterballoon Drop 2, 3, and 4).
+"""Clean-room Macromedia Director 5, 6 & 7 (.dcr) parser, verifier, and extractor
+for OpenWaterballoonDrop (Waterballoon Drop 1, 2, 3, and 4).
 
-Supports both big-endian RIFX/FGDM (Director 6, WBD3) and little-endian
-XFIR/MDGF (Director 7, WBD2 & WBD4), multi-cast libraries (MCsL), 1/8/16/32-bit
-BITD sprites, RTE2 4-bit alpha text masks, Director 7 XMED styled text and
-embedded GIF89a splashes, and SWA/MP3 audio streams.
+Supports big-endian RIFX/FGDM (Director 5 WBD1 & Director 6 WBD3) and little-endian
+XFIR/MDGF (Director 7 WBD2 & WBD4), multi-cast libraries (MCsL), Director 5
+System-Win (-101) palette, 1/8/16/32-bit BITD sprites, RTE2 4-bit alpha text masks,
+Director 7 XMED styled text and embedded GIF89a splashes, Macintosh snd PCM -> WAV,
+and SWA/MP3 audio streams.
 Zero external dependencies (Python 3.10+ stdlib only).
 """
 
@@ -24,12 +25,37 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 KNOWN_HASHES = {
-    "2ce532c96ac7f11594150c041a221a42953e2b2edc4f9a7e1f9358ae5e2e26e7": ("wbd3", 495470),
+    "5bef5b3781b51426643893e855e390bf49fd220a7300b986afa35d8438af2913": ("wbd1", 295977),
     "afc74206e00e4c117c8bcfa263588dd2a06d4e156f846b05bdc00547489a2cae": ("wbd2", 311453),
+    "2ce532c96ac7f11594150c041a221a42953e2b2edc4f9a7e1f9358ae5e2e26e7": ("wbd3", 495470),
     "825f200d495031aeb034e6afb3b7694a17ff44a1e7ab81b23d2109cea2fcedce": ("wbd4", 1088942),
 }
 KNOWN_SHA256 = "2ce532c96ac7f11594150c041a221a42953e2b2edc4f9a7e1f9358ae5e2e26e7"
 KNOWN_SIZE = 495470
+
+# Standard Macromedia Director 5 "System - Win" 256-color palette (paletteId -101/-102)
+_WIN_SYS_PAL_HEX = (
+    "ffffff00ffffff00ff0000ffffff0000ff00ff0000808080a0a0a4fffbf0333333996600336633003399cc00ff880000"
+    "ffcc66ff99ccddddddff9900ff66ffff66ccff6699ff6666ff6633ff6600ff33ffff33ccff3399ff3366ff3333ff3300"
+    "ff00ccff0099ff0066ff0033ccffffccffccccff99ccff66ccff33ccff00ccccffcccccccccc99cccc66cccc33cccc00"
+    "cc99ffcc99cccc9999cc9966cc9933cc9900cc66ffcc66cccc6699cc6666cc6633cc6600cc33ffcc33cccc3399cc3366"
+    "cc3333cc3300d408ffcc00cccc0099cc0066cc0033cc000099ffff99ffcc99ff9999ff6699ff3399ff0099ccff99cccc"
+    "99cc9999cc6699cc3399cc009999ff9999cc9999999999669999339999009966ff9966cc996699996666996633a16600"
+    "9933ff9933cc9933999933669933339933009900ff9900cc99009999006699003399000066ffff66ffcc66ff9966ff66"
+    "66ff3366ff0066ccff66cccc66cc9966cc6666cc3366cc006699ff6699cc6699996699666699336699006666ff6666cc"
+    "6666996666666666336666006633ff6633cc6633996633666633336633006600ff6600cc660099660066660033660000"
+    "33ffff33ffcc33ff9933ff6633ff3333ff0033ccff33cccc33cc9933cc6633cc3333cc003399ff3399cc339999339966"
+    "3399333399003366ff3366cc336699336666336e333366003333ff3333cc33339933336633333b3333003300ff3300cc"
+    "33009933006633003333000000ffcc00ff9900ff6600ff3300ccff00cccc00cc9900cc6600cc3300cc000099ff0099cc"
+    "0099990099660099330099000066ff0066cc0066990066660066330066000033ff0033cc0033a1003366003333003300"
+    "0000cc000099000066000033ee0000dd0000aa000090000077000055000044000022000011000000ee0000dd0000aa00"
+    "0088000077000055000044000022000011000000ee0000dd0000aa000088000077000055000044000022000011222230"
+    "ff9999ffccff99d4ff99d499ffff99f0f0f0a6c8f0c0dcc0c0c0c0008080800080000080808000008000800000000000"
+)
+WIN_SYSTEM_PALETTE: List[Tuple[int, int, int]] = [
+    (int(_WIN_SYS_PAL_HEX[i : i + 2], 16), int(_WIN_SYS_PAL_HEX[i + 2 : i + 4], 16), int(_WIN_SYS_PAL_HEX[i + 4 : i + 6], 16))
+    for i in range(0, len(_WIN_SYS_PAL_HEX), 6)
+]
 
 
 def _mac_system_palette() -> List[Tuple[int, int, int]]:
@@ -548,19 +574,33 @@ class DcrArchive:
         if rid is None:
             return
         vwsc = self.get_chunk(rid)
-        if len(vwsc) < 24:
+        if len(vwsc) < 20:
             return
-        _total_sz, _hdr_type, _off_off, ent_cnt, _ec1, _eds = struct.unpack(">IiIIII", vwsc[:24])
-        offs = [struct.unpack(">I", vwsc[24 + i * 4 : 28 + i * 4])[0] for i in range(ent_cnt + 1)]
-        data_base = 24 + (ent_cnt + 1) * 4
-        s0 = vwsc[data_base + offs[0] : data_base + offs[1]]
-        if len(s0) < 18:
-            return
-        _actual_sz, s0_hdr_sz, _fc, _fver, rec_sz, num_chans = struct.unpack(">IIIHHH", s0[:18])
+        labeled_frames = set(self.labels.values())
+        # Director 5 VWSC stores frames directly starting at offset 20 (framesVersion == 7)
+        d5_hdr_sz = struct.unpack(">I", vwsc[4:8])[0]
+        d5_fver = struct.unpack(">H", vwsc[12:14])[0]
+        if d5_hdr_sz == 20 and d5_fver == 7:
+            _sz, s0_hdr_sz, _fc, _fver, rec_sz, num_chans = struct.unpack(">IIIHHH", vwsc[:18])
+            s0 = vwsc
+            first_ch = 2
+            d5_layout = True
+        else:
+            if len(vwsc) < 24:
+                return
+            _total_sz, _hdr_type, _off_off, ent_cnt, _ec1, _eds = struct.unpack(">IiIIII", vwsc[:24])
+            offs = [struct.unpack(">I", vwsc[24 + i * 4 : 28 + i * 4])[0] for i in range(ent_cnt + 1)]
+            data_base = 24 + (ent_cnt + 1) * 4
+            s0 = vwsc[data_base + offs[0] : data_base + offs[1]]
+            if len(s0) < 18:
+                return
+            _actual_sz, s0_hdr_sz, _fc, _fver, rec_sz, num_chans = struct.unpack(">IIIHHH", s0[:18])
+            first_ch = 6
+            d5_layout = False
+
         buf = bytearray(rec_sz * (num_chans + 12))
         p1 = s0_hdr_sz
         fnum = 0
-        labeled_frames = set(self.labels.values())
         while p1 + 2 <= len(s0):
             flen = struct.unpack(">H", s0[p1 : p1 + 2])[0]
             if flen == 0:
@@ -577,15 +617,23 @@ class DcrArchive:
             p1 = fend
             if fnum in labeled_frames:
                 sprites: List[ScoreSprite] = []
-                for ch in range(6, num_chans):
+                for ch in range(first_ch, num_chans):
                     rec = buf[ch * rec_sz : (ch + 1) * rec_sz]
                     if not any(rec):
                         continue
-                    stype, ink, fg, bg, _clib, mnum, _u8, _u10, loc_v, loc_h, h, w = struct.unpack(
-                        ">BBBBHHHHhhHH", rec[:20]
-                    )
-                    if mnum != 0:
-                        sprites.append(ScoreSprite(ch - 5, stype, ink & 0x3F, fg, bg, mnum, loc_h, loc_v, w, h))
+                    if d5_layout:
+                        stype, ink = rec[0], rec[1] & 0x3F
+                        _clib, mnum = struct.unpack(">HH", rec[2:6])
+                        fg, bg = rec[10], rec[11]
+                        loc_v, loc_h, h, w = struct.unpack(">hhHH", rec[12:20])
+                        if mnum != 0:
+                            sprites.append(ScoreSprite(ch - 1, stype, ink, fg, bg, mnum, loc_h, loc_v, w, h))
+                    else:
+                        stype, ink, fg, bg, _clib, mnum, _u8, _u10, loc_v, loc_h, h, w = struct.unpack(
+                            ">BBBBHHHHhhHH", rec[:20]
+                        )
+                        if mnum != 0:
+                            sprites.append(ScoreSprite(ch - 5, stype, ink & 0x3F, fg, bg, mnum, loc_h, loc_v, w, h))
                 self.frame_sprites[fnum] = sprites
 
     def decode_bitmap_rgba(self, member_num: int, transparent_bg: bool = False) -> Tuple[int, int, bytes]:
@@ -595,7 +643,8 @@ class DcrArchive:
         rgba = bytearray(w * h * 4)
 
         if info.bpp == 8:
-            pal = self.palettes.get(info.palette_id, MAC_SYSTEM_PALETTE)
+            default_pal = WIN_SYSTEM_PALETTE if info.palette_id in (-101, -102) else MAC_SYSTEM_PALETTE
+            pal = self.palettes.get(info.palette_id, default_pal)
             for y in range(h):
                 row_off = y * info.pitch
                 dst_off = y * w * 4
@@ -669,19 +718,58 @@ class DcrArchive:
                     x += cnt
         return w, h, bytes(rgba)
 
-    def extract_sound_mp3(self, sound_key: int) -> bytes:
+    def extract_sound_audio(self, sound_key: int) -> Tuple[str, bytes]:
         sinfo = self.sounds[sound_key]
         raw = self.get_chunk(sinfo.snd_rid)
         if not raw:
-            return b""
+            return "mp3", b""
+        if sinfo.comp_type == 1:
+            for i in range(min(128, len(raw) - 1)):
+                if raw[i] == 0xFF and (raw[i + 1] & 0xE0) == 0xE0:
+                    return "mp3", raw[i:]
+            return "mp3", raw
+        # Director 5 Macintosh snd Format 2 PCM -> standard RIFF WAV
+        if len(raw) >= 36 and struct.unpack(">H", raw[:2])[0] == 2:
+            p2 = struct.unpack(">I", raw[10:14])[0]
+            if p2 + 22 <= len(raw):
+                _sptr, nch_or_len, srate_fix, _ls, _le, enc, _bf = struct.unpack(">IIIIIBB", raw[p2 : p2 + 22])
+                srate = (srate_fix >> 16) or 22050
+                if enc == 0xFF and p2 + 64 <= len(raw):
+                    nch = max(1, min(2, nch_or_len))
+                    num_frames = struct.unpack(">I", raw[p2 + 22 : p2 + 26])[0]
+                    bits = struct.unpack(">H", raw[p2 + 48 : p2 + 50])[0] or 8
+                    pcm = raw[p2 + 64 : p2 + 64 + num_frames * nch * (bits // 8)]
+                else:
+                    nch, bits = 1, 8
+                    pcm = raw[p2 + 22 : p2 + 22 + nch_or_len]
+                if bits == 16:
+                    # Convert big-endian 16-bit signed PCM to little-endian for WAV
+                    swapped = bytearray(len(pcm))
+                    swapped[0::2] = pcm[1::2]
+                    swapped[1::2] = pcm[0::2]
+                    pcm = bytes(swapped)
+                byte_rate = srate * nch * (bits // 8)
+                block_align = nch * (bits // 8)
+                wav_hdr = struct.pack(
+                    "<4sI4s4sIHHIIHH4sI",
+                    b"RIFF", 36 + len(pcm), b"WAVE",
+                    b"fmt ", 16, 1, nch, srate, byte_rate, block_align, bits,
+                    b"data", len(pcm),
+                )
+                return "wav", wav_hdr + pcm
         for i in range(min(128, len(raw) - 1)):
             if raw[i] == 0xFF and (raw[i + 1] & 0xE0) == 0xE0:
-                return raw[i:]
-        return raw
+                return "mp3", raw[i:]
+        return "bin", raw
+
+    def extract_sound_mp3(self, sound_key: int) -> bytes:
+        return self.extract_sound_audio(sound_key)[1]
 
     def detect_game_id(self) -> str:
         if self.sha256 in KNOWN_HASHES:
             return KNOWN_HASHES[self.sha256][0]
+        if self.dir_version <= 1220 or "bg-build.pict" in self.name_to_member:
+            return "wbd1"
         if self.stage_width >= 500 or "main activity db bonus round version" in self.name_to_member:
             return "wbd4"
         if "newgame button1" in self.name_to_member and "lbndplane1" not in self.name_to_member:
@@ -893,22 +981,28 @@ def cmd_verify(dcr_path: str) -> int:
             errors.append(f"RichText #{mnum} invalid dimensions {w}x{h}")
         rt_ok += 1
 
-    mp3_ok = 0
+    snd_ok = 0
     for skey in sorted(arc.sounds):
-        mp3 = arc.extract_sound_mp3(skey)
-        if len(mp3) < 4 or mp3[0] != 0xFF or (mp3[1] & 0xE0) != 0xE0:
-            errors.append(f"Sound #{skey} ({arc.sounds[skey].name!r}) missing MPEG sync header")
-        mp3_ok += 1
+        fmt, audio = arc.extract_sound_audio(skey)
+        if fmt == "mp3":
+            if len(audio) < 4 or audio[0] != 0xFF or (audio[1] & 0xE0) != 0xE0:
+                errors.append(f"Sound #{skey} ({arc.sounds[skey].name!r}) missing MPEG sync header")
+        elif fmt == "wav":
+            if len(audio) <= 44 or audio[:4] != b"RIFF" or audio[8:12] != b"WAVE":
+                errors.append(f"Sound #{skey} ({arc.sounds[skey].name!r}) invalid RIFF WAVE")
+        else:
+            errors.append(f"Sound #{skey} ({arc.sounds[skey].name!r}) unsupported audio format {fmt!r}")
+        snd_ok += 1
 
     activities, levels = arc.parse_activity_db()
-    expected_levels = {"wbd2": 5, "wbd3": 10, "wbd4": 6}.get(game, 1)
+    expected_levels = {"wbd1": 5, "wbd2": 5, "wbd3": 10, "wbd4": 6}.get(game, 1)
     if len(levels) != expected_levels:
         errors.append(f"Expected {expected_levels} levels for {game}, got {len(levels)}")
 
     print(
         f"Verified {game.upper()} ({dcr_path}): bitmaps={bm_ok}, rte2={rt_ok}, "
         f"xmed_texts={len(arc.xmed_texts)}, gifs={len(arc.embedded_gifs)}, "
-        f"mp3_sounds={mp3_ok}, activities={len(activities)}, levels={len(levels)}"
+        f"sounds={snd_ok}, activities={len(activities)}, levels={len(levels)}"
     )
     if errors:
         for e in errors:
@@ -941,9 +1035,9 @@ def cmd_extract(dcr_path: str, out_dir: str, render_frames: bool = False) -> int
         (out / "gifs" / f"{mnum:03d}.gif").write_bytes(gbytes)
 
     for skey, info in sorted(arc.sounds.items()):
-        mp3 = arc.extract_sound_mp3(skey)
+        fmt, audio = arc.extract_sound_audio(skey)
         safe = re.sub(r"[^a-zA-Z0-9._-]+", "_", info.name).strip("_") or "sound"
-        (out / "sounds" / f"{info.member_num:03d}_{safe}.mp3").write_bytes(mp3)
+        (out / "sounds" / f"{info.member_num:03d}_{safe}.{fmt}").write_bytes(audio)
 
     if render_frames:
         (out / "frames").mkdir(parents=True, exist_ok=True)

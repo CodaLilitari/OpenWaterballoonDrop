@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">OpenWaterballoonDrop</string>
-    <string name="setup_title">OpenWaterballoonDrop Trilogy (v0.2.1)</string>
-    <string name="setup_subtitle">Pick a game below or import wbd2.dcr, waterballoon3.dcr, or wbd4.dcr</string>
-    <string name="select_dcr">Import any .dcr file (auto-detects WBD 2 / 3 / 4)</string>
+    <string name="setup_title">OpenWaterballoonDrop Collection (v0.3.0)</string>
+    <string name="setup_subtitle">Pick a game below or import 3DJROOF.dcr (WBD 1), wbd2.dcr, waterballoon3.dcr, or wbd4.dcr</string>
+    <string name="select_dcr">Import any .dcr file (auto-detects WBD 1 / 2 / 3 / 4)</string>
     <string name="expected_hash">Tap GAMES in the top-left corner at any time to return here and switch games.</string>
 </resources>

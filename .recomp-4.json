@@ -1,0 +1,37 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Waterballoon Drop 1",
+  "system": "Macromedia Shockwave",
+  "type": "port",
+  "original": {
+    "revision": "Director 5.0",
+    "sha1": "595244cdafaadb69d47f209cb59195e871d71586"
+  },
+  "project": "OpenWaterballoonDrop3",
+  "status": "released",
+  "targets": [
+    "Android"
+  ],
+  "approach": "A clean-room Kotlin port reads the original 1997 Director 5.0 file on the Android device and runs the game with native touch controls.",
+  "maintainers": [
+    {
+      "name": "Andrei Kiralv",
+      "link": "https://github.com/CodaLilitari"
+    }
+  ],
+  "links": [
+    {
+      "label": "Android builds",
+      "url": "https://github.com/CodaLilitari/OpenWaterballoonDrop3/releases"
+    },
+    {
+      "label": "Game mechanics",
+      "url": "https://github.com/CodaLilitari/OpenWaterballoonDrop3/blob/main/docs/mechanics.md"
+    },
+    {
+      "label": "File formats",
+      "url": "https://github.com/CodaLilitari/OpenWaterballoonDrop3/blob/main/docs/formats.md"
+    }
+  ],
+  "notes": "Select your own 3DJROOF.dcr (295,977 bytes, March 1997) in the Android app. The first game has five levels with eggs, tomatoes, and seven targets. All four games share one app. Each works independently with its own file."
+}

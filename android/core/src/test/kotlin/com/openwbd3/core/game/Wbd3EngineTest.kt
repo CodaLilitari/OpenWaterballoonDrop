@@ -113,6 +113,48 @@ class Wbd3EngineTest {
     }
 
     @Test
+    fun simulatesRealRetailWbd1EndToEndIfPresent() {
+        val path = System.getenv("WBD1_DCR") ?: return
+        val file = File(path)
+        if (!file.exists()) return
+        val arc = DcrArchive(file.readBytes())
+        val engine = Wbd3Engine(arc, rng = Random(3))
+        assertEquals(GameVariant.WBD1, engine.gameVariant)
+        assertEquals(5, engine.levels.size)
+        assertFalse(engine.supportsDuck)
+        assertEquals(GameScreen.START, engine.screen)
+
+        engine.startNewGame()
+        assertEquals(GameScreen.PLAYING, engine.screen)
+
+        // WBD1 clamps safely at x=332 without falling off the building
+        repeat(40) { engine.stepFrame(InputState(right = true, shift = true)) }
+        assertEquals(332, engine.bomberH)
+        assertNull(engine.roundReason)
+
+        // Spawn PacGuy (emerges at x=100 or x=300), move directly above him, drop egg, verify hit
+        assertTrue(engine.spawnTarget("PACGUY", 2))
+        val pacMem = arc.memberNumberByName("PACGUY1")!!
+        val initialFrame = engine.buildRenderFrame()
+        val pacSprite = initialFrame.sprites.first { it.memberNum in pacMem..(pacMem + 7) }
+        assertTrue("Expected WBD1 PACGUY at x=100 or x=300, got ${pacSprite.locH}", pacSprite.locH == 100 || pacSprite.locH == 300)
+
+        repeat(35) { engine.stepFrame(InputState(dragTargetH = pacSprite.locH)) }
+        repeat(4) { engine.stepFrame(InputState()) }
+        assertEquals(pacSprite.locH, engine.bomberH)
+        assertTrue(engine.dropProjectile())
+        var hitPac = false
+        repeat(24) {
+            val rf = engine.stepFrame(InputState())
+            if (SoundId.HEY_CUT_THAT_OUT in rf.soundsToPlay) hitPac = true
+            assertFalse(rf.supportsDuck)
+            assertTrue(rf.sprites.isNotEmpty())
+        }
+        assertTrue("Expected retail WBD1 PACGUY hit", hitPac)
+        assertEquals(50, engine.totalScore) // 25 base * difficulty 2
+    }
+
+    @Test
     fun simulatesRealRetailDcrEndToEndIfPresent() {
         val path = System.getenv("WBD3_DCR") ?: return
         val file = File(path)

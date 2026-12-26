@@ -109,7 +109,13 @@ Every `600` ticks (`10s`), randomly spawns `Truck1` or `Truck2` at `(481, 215)` 
 
 ---
 
-## 7. Sister Title Differences: Waterballoon Drop 2 (`wbd2.dcr`)
+## 7. Original 1997 Release: Waterballoon Drop 1 (`3DJROOF.dcr`, "The 3D Joe Game")
+
+- **Stage & Timing:** `384 × 264 @ 15 FPS`, 5 levels (`#EGG`, `#EGG`, `#TOMATO`, `#TOMATO`, `#EGG`; time limits `60 / 50 / 45 / 55 / 65s`), starts directly on `StartScreen` (`Rules1`–`Rules6`, `RoofBomber1`, `RoofTally`, `GameOver` with `pUltimateHighScore = 4000` and 8 rating tiers `"a pathetic"` through `"an unreal"`).
+- **Z-order & Rooftop Physics:** Joe stands on sprite channel `8` (`locV = 32`, `locH ∈ [19, 332]`, clamping safely at both roof edges), behind `bg-build.PICT` (channel `9`) and with the blue Café 330 `bg-awnin.PICT` overlay on channel `29`. No ducking or RC biplane (`supportsDuck = false`; Down arrow stops horizontal movement).
+- **All 7 Targets:** Moving street speed = `2 + 2 × difficultyLvl` px/frame (`#PINKWOMAN` `locV=210`, `#GREENMAN` `locV=225`, `#SKATER` `locV=211`, `#CAB` `locV=218`, `#COP` `locV=218`, `#OldLady` `locV=214` with 74-frame phone-call animation) plus `#PACGUY` emerging randomly from either manhole (`locH = 100` or `300`, `locV = 242`).
+
+## 8. Sister Title Differences: Waterballoon Drop 2 (`wbd2.dcr`)
 
 - **Stage & Timing:** `384 × 264 @ 15 FPS`, 5 levels (`#WATER_BALLOON` across Levels 1–5; time limits `60 / 60 / 50 / 45 / 40s`), starts directly on `StartScreen` (`#Start`).
 - **Bomber Physics:** No ducking (`supportsDuck = false`), no RC Biplane (`#WINDOWPILOT`), and the right rooftop edge clamps safely at `locH = 332` instead of falling off the building.

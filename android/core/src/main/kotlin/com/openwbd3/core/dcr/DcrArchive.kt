@@ -8,10 +8,16 @@ import java.security.MessageDigest
 import java.util.zip.Inflater
 
 enum class GameVariant(val id: String, val displayName: String, val defaultFilename: String) {
+    WBD1("wbd1", "Waterballoon Drop 1", "3DJROOF.dcr"),
     WBD2("wbd2", "Waterballoon Drop 2", "wbd2.dcr"),
     WBD3("wbd3", "Waterballoon Drop 3", "waterballoon3.dcr"),
     WBD4("wbd4", "Waterballoon Drop 4", "wbd4.dcr"),
 }
+
+data class ExtractedSound(
+    val format: String, // "mp3" or "wav"
+    val bytes: ByteArray,
+)
 
 data class ResourceEntry(
     val rid: Int,
@@ -141,9 +147,13 @@ class DcrArchive(private val data: ByteArray) {
 
     fun detectGameVariant(): GameVariant {
         when (sha256) {
+            KNOWN_WBD1_SHA256 -> return GameVariant.WBD1
             KNOWN_WBD2_SHA256 -> return GameVariant.WBD2
             KNOWN_RETAIL_SHA256 -> return GameVariant.WBD3
             KNOWN_WBD4_SHA256 -> return GameVariant.WBD4
+        }
+        if ((dirVersion in 1..1220) || _nameToMember.containsKey("bg-build.pict")) {
+            return GameVariant.WBD1
         }
         if (stageWidth >= 500 || _nameToMember.containsKey("main activity db bonus round version")) {
             return GameVariant.WBD4
@@ -177,7 +187,8 @@ class DcrArchive(private val data: ByteArray) {
 
         when (info.bpp) {
             8 -> {
-                val pal = _palettes[info.paletteId] ?: MAC_SYSTEM_PALETTE
+                val defaultPal = if (info.paletteId == -101 || info.paletteId == -102) WIN_SYSTEM_PALETTE else MAC_SYSTEM_PALETTE
+                val pal = _palettes[info.paletteId] ?: defaultPal
                 for (y in 0 until h) {
                     val rowOff = y * info.pitch
                     val dstRow = y * w
@@ -284,18 +295,68 @@ class DcrArchive(private val data: ByteArray) {
         return DecodedImage(w, h, out)
     }
 
-    fun extractSoundMp3(soundKey: Int): ByteArray {
-        val sinfo = _sounds[soundKey] ?: return ByteArray(0)
+    fun extractSoundAudio(soundKey: Int): ExtractedSound {
+        val sinfo = _sounds[soundKey] ?: return ExtractedSound("mp3", ByteArray(0))
         val raw = getChunk(sinfo.sndRid)
-        if (raw.isEmpty()) return ByteArray(0)
+        if (raw.isEmpty()) return ExtractedSound("mp3", ByteArray(0))
+
+        if (sinfo.compType == 1) {
+            val limit = minOf(128, raw.size - 1)
+            for (i in 0 until limit) {
+                if ((raw[i].toInt() and 0xFF) == 0xFF && (raw[i + 1].toInt() and 0xE0) == 0xE0) {
+                    return ExtractedSound("mp3", raw.copyOfRange(i, raw.size))
+                }
+            }
+            return ExtractedSound("mp3", raw)
+        }
+
+        // Director 5 Macintosh snd Format 2 PCM -> standard RIFF WAV
+        if (raw.size >= 36 && ((raw[0].toInt() and 0xFF) == 0) && ((raw[1].toInt() and 0xFF) == 2)) {
+            val bb = ByteBuffer.wrap(raw).order(ByteOrder.BIG_ENDIAN)
+            val p2 = bb.getInt(10)
+            if (p2 >= 0 && p2 + 22 <= raw.size) {
+                val nchOrLen = bb.getInt(p2 + 4)
+                val srate = (bb.getInt(p2 + 8) ushr 16).let { if (it > 0) it else 22050 }
+                val enc = raw[p2 + 20].toInt() and 0xFF
+                val nch: Int
+                val bits: Int
+                var pcm: ByteArray
+                if (enc == 0xFF && p2 + 64 <= raw.size) {
+                    nch = nchOrLen.coerceIn(1, 2)
+                    val numFrames = bb.getInt(p2 + 22)
+                    bits = (bb.getShort(p2 + 48).toInt() and 0xFFFF).let { if (it == 16) 16 else 8 }
+                    val byteLen = minOf(numFrames * nch * (bits / 8), raw.size - (p2 + 64))
+                    pcm = raw.copyOfRange(p2 + 64, p2 + 64 + byteLen.coerceAtLeast(0))
+                } else {
+                    nch = 1
+                    bits = 8
+                    val byteLen = minOf(nchOrLen, raw.size - (p2 + 22))
+                    pcm = raw.copyOfRange(p2 + 22, p2 + 22 + byteLen.coerceAtLeast(0))
+                }
+                if (bits == 16) {
+                    val swapped = ByteArray(pcm.size)
+                    var i = 0
+                    while (i + 1 < pcm.size) {
+                        swapped[i] = pcm[i + 1]
+                        swapped[i + 1] = pcm[i]
+                        i += 2
+                    }
+                    pcm = swapped
+                }
+                return ExtractedSound("wav", wrapPcmAsWav(pcm, srate, nch, bits))
+            }
+        }
+
         val limit = minOf(128, raw.size - 1)
         for (i in 0 until limit) {
             if ((raw[i].toInt() and 0xFF) == 0xFF && (raw[i + 1].toInt() and 0xE0) == 0xE0) {
-                return raw.copyOfRange(i, raw.size)
+                return ExtractedSound("mp3", raw.copyOfRange(i, raw.size))
             }
         }
-        return raw
+        return ExtractedSound("bin", raw)
     }
+
+    fun extractSoundMp3(soundKey: Int): ByteArray = extractSoundAudio(soundKey).bytes
 
     private fun readTag(buf: ByteArray, pos: Int): String {
         val chars = CharArray(4)
@@ -389,7 +450,7 @@ class DcrArchive(private val data: ByteArray) {
     private fun findFirst(tag: String): Int? = _entries.values.firstOrNull { it.tag == tag }?.rid
 
     private fun parseDrcf() {
-        val rid = findFirst("DRCF") ?: return
+        val rid = findFirst("DRCF") ?: findFirst("VWCF") ?: return
         val b = getChunk(rid)
         if (b.size >= 56) {
             val bb = ByteBuffer.wrap(b).order(ByteOrder.BIG_ENDIAN)
@@ -609,13 +670,27 @@ class DcrArchive(private val data: ByteArray) {
     private fun parseScore() {
         val rid = findFirst("VWSC") ?: return
         val vwsc = getChunk(rid)
-        if (vwsc.size < 24) return
+        if (vwsc.size < 20) return
         val bb = ByteBuffer.wrap(vwsc).order(ByteOrder.BIG_ENDIAN)
-        val entCnt = bb.getInt(12)
-        val dataBase = 24 + (entCnt + 1) * 4
-        val s0Off = bb.getInt(24)
-        val s1Off = bb.getInt(28)
-        val s0 = vwsc.copyOfRange(dataBase + s0Off, dataBase + s1Off)
+        val d5HdrSz = bb.getInt(4)
+        val d5Fver = bb.getShort(12).toInt() and 0xFFFF
+        val s0: ByteArray
+        val d5Layout: Boolean
+        val firstCh: Int
+        if (d5HdrSz == 20 && d5Fver == 7) {
+            s0 = vwsc
+            d5Layout = true
+            firstCh = 2
+        } else {
+            if (vwsc.size < 24) return
+            val entCnt = bb.getInt(12)
+            val dataBase = 24 + (entCnt + 1) * 4
+            val s0Off = bb.getInt(24)
+            val s1Off = bb.getInt(28)
+            s0 = vwsc.copyOfRange(dataBase + s0Off, dataBase + s1Off)
+            d5Layout = false
+            firstCh = 6
+        }
         if (s0.size < 18) return
         val sbb = ByteBuffer.wrap(s0).order(ByteOrder.BIG_ENDIAN)
         val hdrSz = sbb.getInt(4)
@@ -645,22 +720,34 @@ class DcrArchive(private val data: ByteArray) {
             if (fnum in labeled) {
                 val list = ArrayList<ScoreSprite>()
                 val bbuf = ByteBuffer.wrap(buf).order(ByteOrder.BIG_ENDIAN)
-                for (ch in 6 until numChans) {
+                for (ch in firstCh until numChans) {
                     val base = ch * recSz
                     var nonZero = false
                     for (k in 0 until recSz) if (buf[base + k].toInt() != 0) { nonZero = true; break }
                     if (!nonZero) continue
                     val stype = buf[base].toInt() and 0xFF
                     val ink = buf[base + 1].toInt() and 0x3F
-                    val fg = buf[base + 2].toInt() and 0xFF
-                    val bg = buf[base + 3].toInt() and 0xFF
-                    val mnum = bbuf.getShort(base + 6).toInt() and 0xFFFF
+                    val fg: Int
+                    val bg: Int
+                    val mnum: Int
+                    val spriteNum: Int
+                    if (d5Layout) {
+                        mnum = bbuf.getShort(base + 4).toInt() and 0xFFFF
+                        fg = buf[base + 10].toInt() and 0xFF
+                        bg = buf[base + 11].toInt() and 0xFF
+                        spriteNum = ch - 1
+                    } else {
+                        fg = buf[base + 2].toInt() and 0xFF
+                        bg = buf[base + 3].toInt() and 0xFF
+                        mnum = bbuf.getShort(base + 6).toInt() and 0xFFFF
+                        spriteNum = ch - 5
+                    }
                     val locV = bbuf.getShort(base + 12).toInt()
                     val locH = bbuf.getShort(base + 14).toInt()
                     val h = bbuf.getShort(base + 16).toInt() and 0xFFFF
                     val w = bbuf.getShort(base + 18).toInt() and 0xFFFF
                     if (mnum != 0) {
-                        list.add(ScoreSprite(ch - 5, stype, ink, fg, bg, mnum, locH, locV, w, h))
+                        list.add(ScoreSprite(spriteNum, stype, ink, fg, bg, mnum, locH, locV, w, h))
                     }
                 }
                 _frameSprites[fnum] = list
@@ -669,12 +756,56 @@ class DcrArchive(private val data: ByteArray) {
     }
 
     companion object {
+        const val KNOWN_WBD1_SHA256 = "5bef5b3781b51426643893e855e390bf49fd220a7300b986afa35d8438af2913"
         const val KNOWN_WBD2_SHA256 = "afc74206e00e4c117c8bcfa263588dd2a06d4e156f846b05bdc00547489a2cae"
         const val KNOWN_RETAIL_SHA256 = "2ce532c96ac7f11594150c041a221a42953e2b2edc4f9a7e1f9358ae5e2e26e7"
         const val KNOWN_WBD4_SHA256 = "825f200d495031aeb034e6afb3b7694a17ff44a1e7ab81b23d2109cea2fcedce"
         const val KNOWN_RETAIL_SIZE = 495470
 
-        val KNOWN_RETAIL_HASHES = setOf(KNOWN_WBD2_SHA256, KNOWN_RETAIL_SHA256, KNOWN_WBD4_SHA256)
+        val KNOWN_RETAIL_HASHES = setOf(KNOWN_WBD1_SHA256, KNOWN_WBD2_SHA256, KNOWN_RETAIL_SHA256, KNOWN_WBD4_SHA256)
+
+        private const val WIN_SYS_PAL_HEX =
+            "ffffff00ffffff00ff0000ffffff0000ff00ff0000808080a0a0a4fffbf0333333996600336633003399cc00ff880000" +
+                "ffcc66ff99ccddddddff9900ff66ffff66ccff6699ff6666ff6633ff6600ff33ffff33ccff3399ff3366ff3333ff3300" +
+                "ff00ccff0099ff0066ff0033ccffffccffccccff99ccff66ccff33ccff00ccccffcccccccccc99cccc66cccc33cccc00" +
+                "cc99ffcc99cccc9999cc9966cc9933cc9900cc66ffcc66cccc6699cc6666cc6633cc6600cc33ffcc33cccc3399cc3366" +
+                "cc3333cc3300d408ffcc00cccc0099cc0066cc0033cc000099ffff99ffcc99ff9999ff6699ff3399ff0099ccff99cccc" +
+                "99cc9999cc6699cc3399cc009999ff9999cc9999999999669999339999009966ff9966cc996699996666996633a16600" +
+                "9933ff9933cc9933999933669933339933009900ff9900cc99009999006699003399000066ffff66ffcc66ff9966ff66" +
+                "66ff3366ff0066ccff66cccc66cc9966cc6666cc3366cc006699ff6699cc6699996699666699336699006666ff6666cc" +
+                "6666996666666666336666006633ff6633cc6633996633666633336633006600ff6600cc660099660066660033660000" +
+                "33ffff33ffcc33ff9933ff6633ff3333ff0033ccff33cccc33cc9933cc6633cc3333cc003399ff3399cc339999339966" +
+                "3399333399003366ff3366cc336699336666336e333366003333ff3333cc33339933336633333b3333003300ff3300cc" +
+                "33009933006633003333000000ffcc00ff9900ff6600ff3300ccff00cccc00cc9900cc6600cc3300cc000099ff0099cc" +
+                "0099990099660099330099000066ff0066cc0066990066660066330066000033ff0033cc0033a1003366003333003300" +
+                "0000cc000099000066000033ee0000dd0000aa000090000077000055000044000022000011000000ee0000dd0000aa00" +
+                "0088000077000055000044000022000011000000ee0000dd0000aa000088000077000055000044000022000011222230" +
+                "ff9999ffccff99d4ff99d499ffff99f0f0f0a6c8f0c0dcc0c0c0c0008080800080000080808000008000800000000000"
+
+        private val WIN_SYSTEM_PALETTE: IntArray = IntArray(256) { i ->
+            WIN_SYS_PAL_HEX.substring(i * 6, i * 6 + 6).toInt(16)
+        }
+
+        private fun wrapPcmAsWav(pcm: ByteArray, sampleRate: Int, channels: Int, bitsPerSample: Int): ByteArray {
+            val byteRate = sampleRate * channels * (bitsPerSample / 8)
+            val blockAlign = channels * (bitsPerSample / 8)
+            val bb = ByteBuffer.allocate(44 + pcm.size).order(ByteOrder.LITTLE_ENDIAN)
+            bb.put("RIFF".toByteArray(Charsets.ISO_8859_1))
+            bb.putInt(36 + pcm.size)
+            bb.put("WAVE".toByteArray(Charsets.ISO_8859_1))
+            bb.put("fmt ".toByteArray(Charsets.ISO_8859_1))
+            bb.putInt(16)
+            bb.putShort(1)
+            bb.putShort(channels.toShort())
+            bb.putInt(sampleRate)
+            bb.putInt(byteRate)
+            bb.putShort(blockAlign.toShort())
+            bb.putShort(bitsPerSample.toShort())
+            bb.put("data".toByteArray(Charsets.ISO_8859_1))
+            bb.putInt(pcm.size)
+            bb.put(pcm)
+            return bb.array()
+        }
 
         private val MAC_SYSTEM_PALETTE: IntArray = IntArray(256).apply {
             val steps = intArrayOf(255, 204, 153, 102, 51, 0)

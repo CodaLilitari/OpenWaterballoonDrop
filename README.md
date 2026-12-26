@@ -1,12 +1,13 @@
 # OpenWaterballoonDrop3
 
-A clean-room Android port and Macromedia Director 6 & 7 (`.dcr`) asset loader for 3D Joe's **Waterballoon Drop trilogy** — **Waterballoon Drop 2** (1998), **Waterballoon Drop 3** (1999), and **Waterballoon Drop 4** (2000).
+A clean-room Android port and Macromedia Director 5, 6 & 7 (`.dcr`) asset loader for 3D Joe's **Waterballoon Drop collection** — **Waterballoon Drop 1** (`3DJROOF.dcr`, March 1997), **Waterballoon Drop 2** (`wbd2.dcr`, 1998), **Waterballoon Drop 3** (`waterballoon3.dcr`, 1999), and **Waterballoon Drop 4** (`wbd4.dcr`, 2000).
 
 > [!NOTE]
-> **Verified on real Android hardware.** Sideloaded `app-debug.apk` tested on a physical Android phone with the retail `waterballoon3.dcr` (`495,470` bytes) — native Director bitmap/RTE2 rendering, SWA/MP3 sound playback, touch controls, and gameplay loop confirmed working. `v0.2.0` expands the same clean-room engine to support **Waterballoon Drop 2** (`wbd2.dcr`) and **Waterballoon Drop 4** (`wbd4.dcr`) alongside WBD3, plus customizable touch controls, haptics, pause menu, and an in-app trilogy switcher.
+> **Verified on real Android hardware.** Sideloaded APK tested on a physical Android phone with the retail `waterballoon3.dcr` (`495,470` bytes) — native Director bitmap/RTE2 rendering, audio playback, touch controls, and gameplay loop confirmed working. `v0.3.0` expands the engine across all four classic Shockwave entries (**WBD 1, 2, 3 & 4**), including the original 1997 Director 5.0 *The 3D Joe Game* (`3DJROOF.dcr`), with a 4-game launcher hub, dedicated **GAMES** switcher chip, customizable touch controls, haptics, and pause menu.
 
 > [!IMPORTANT]
-> **Surprise finding from binary inspection:** None of the *Waterballoon Drop* titles are Adobe Flash (`.swf`) games. All three canonical releases are self-contained **Macromedia Director / Shockwave** movies (`.dcr`):
+> **Surprise finding from binary inspection:** None of the classic *Waterballoon Drop* titles are Adobe Flash (`.swf`) games. All four canonical releases are self-contained **Macromedia Director / Shockwave** movies (`.dcr`):
+> - **Waterballoon Drop 1 ("The 3D Joe Game")** (`3DJROOF.dcr`, `295,977` bytes, archived March 10, 1997): Director 5.0 (`RIFX`/`FGDM`, `384×264 @ 15 FPS`, 5 levels, 130 bitmaps using Director 5 `System - Win` palette `-101`, 25 `RTE2` alpha masks, 9 Macintosh `snd ` Format 2 uncompressed PCM sounds).
 > - **Waterballoon Drop 2** (`wbd2.dcr`, `311,453` bytes): Director 7.0 (`XFIR`/`MDGF`, `384×264 @ 15 FPS`, 5 levels, 192 bitmaps, 14 SWA/MP3 sounds, 44 `XMED` texts, 2 embedded GIFs).
 > - **Waterballoon Drop 3** (`waterballoon3.dcr`, `495,470` bytes): Director 6.0 (`RIFX`/`FGDM`, `384×264 @ 15 FPS`, 10 levels, 303 bitmaps, 51 `RTE2` alpha masks, 25 SWA/MP3 sounds).
 > - **Waterballoon Drop 4** (`wbd4.dcr`, `1,088,942` bytes): Director 7.0 (`XFIR`/`MDGF`, `500×330 @ 15 FPS`, 6 levels including the 2×-score X-Files Bonus Round, 492 bitmaps, 24 SWA/MP3 sounds in a secondary `sounds` CastLib, 57 `XMED` texts, 8 embedded GIFs).
@@ -27,12 +28,13 @@ We evaluated three concrete paths to Android (full comparison in [docs/porting-a
 ### 1. Inspect and verify your own `.dcr` files (Python 3.10+, zero external dependencies)
 
 ```sh
-python3 tools/wbd3_dcr.py inspect /path/to/waterballoon3.dcr
+python3 tools/wbd3_dcr.py inspect /path/to/3DJROOF.dcr
+python3 tools/wbd3_dcr.py verify  /path/to/3DJROOF.dcr
 python3 tools/wbd3_dcr.py verify  /path/to/wbd2.dcr
 python3 tools/wbd3_dcr.py verify  /path/to/waterballoon3.dcr
 python3 tools/wbd3_dcr.py verify  /path/to/wbd4.dcr
-# Optional: unpack bitmaps, RTE2 labels, embedded GIFs, and MP3 sounds outside Git
-python3 tools/wbd3_dcr.py extract /path/to/wbd4.dcr /tmp/wbd4-extracted --render-frames
+# Optional: unpack bitmaps, RTE2 labels, embedded GIFs, and WAV/MP3 sounds outside Git
+python3 tools/wbd3_dcr.py extract /path/to/3DJROOF.dcr /tmp/wbd1-extracted --render-frames
 ```
 
 ### 2. Run tests and build the Android APK
@@ -53,7 +55,7 @@ cd android
 
 Prebuilt debug/release APKs and `SHA256SUMS.txt` are also published on [GitHub Releases](https://github.com/CodaLilitari/OpenWaterballoonDrop3/releases) on every `v*` tag.
 
-Install the APK on your Android device, launch **OpenWaterballoonDrop3**, and tap **Select a .dcr file** to import `wbd2.dcr`, `waterballoon3.dcr`, and/or `wbd4.dcr` via Android's document picker. You can store all three games simultaneously and switch between them anytime from **PAUSE / MENU → Switch / Import Game (WBD 2 / 3 / 4)**.
+Install the APK on your Android device, launch **OpenWaterballoonDrop**, and tap any of the four cards on the launcher hub (**Waterballoon Drop 1, 2, 3, or 4**) to import `3DJROOF.dcr`, `wbd2.dcr`, `waterballoon3.dcr`, and/or `wbd4.dcr` via Android's document picker. You can store all four games simultaneously and switch anytime via the green **GAMES** button in the top-left corner.
 
 ## Controls on Android
 
@@ -66,7 +68,7 @@ Original Shockwave controls (`LEFT`/`RIGHT`, `SHIFT` sprint, `DOWN` duck in WBD3
 
 ## What is here
 
-- The recomp.board manifests list the original file and SHA-1 for [Waterballoon Drop 2](.recomp-2.json), [Waterballoon Drop 3](.recomp.json) and [Waterballoon Drop 4](.recomp-3.json).
+- The recomp.board manifests list the original file and SHA-1 for [Waterballoon Drop 1](.recomp-4.json), [Waterballoon Drop 2](.recomp-2.json), [Waterballoon Drop 3](.recomp.json) and [Waterballoon Drop 4](.recomp-3.json).
 - [docs/porting-analysis.md](docs/porting-analysis.md): detailed comparison of Ruffle, ScummVM, DirPlayer, and native Kotlin clean-room porting
 - [docs/formats.md](docs/formats.md): byte-level specification of Director 6 (`RIFX`/`FGDM`) and Director 7 (`XFIR`/`MDGF`), multi-cast `CAS*`, `BITD` (1/8/16/32-bit), `CLUT`, `RTE2`, `XMED` text & `GIF89a`, `STXT`, `VWSC` (24 & 48-byte records), `VWLB`, and SWA/MP3 chunks
 - [docs/mechanics.md](docs/mechanics.md): complete specification of gameplay loops, physics, levels, targets, hazards, sprite Z-order, and audio triggers across Waterballoon Drop 2, 3, and 4

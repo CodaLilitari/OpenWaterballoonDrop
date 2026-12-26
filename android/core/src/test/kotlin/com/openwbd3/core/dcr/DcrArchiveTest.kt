@@ -83,6 +83,40 @@ class DcrArchiveTest {
     }
 
     @Test
+    fun verifiesOptionalRetailWbd1DcrIfPresent() {
+        val path = System.getenv("WBD1_DCR") ?: return
+        val file = File(path)
+        if (!file.exists()) return
+        val arc = DcrArchive(file.readBytes())
+        assertEquals(DcrArchive.KNOWN_WBD1_SHA256, arc.sha256)
+        assertEquals(GameVariant.WBD1, arc.detectGameVariant())
+        assertFalse(arc.littleEndian)
+        assertEquals(1217, arc.dirVersion)
+        assertEquals(384, arc.stageWidth)
+        assertEquals(264, arc.stageHeight)
+        assertEquals(15, arc.frameRate)
+        assertEquals(130, arc.bitmaps.size)
+        assertEquals(25, arc.richTexts.size)
+        assertEquals(9, arc.sounds.size)
+        assertTrue(arc.frameSprites.containsKey(arc.labels["RoofBomber1"]!!))
+        for (m in arc.bitmaps.keys) {
+            val img = arc.decodeBitmapArgb(m, transparentBg = true)
+            assertTrue(img.width > 0 && img.height > 0)
+        }
+        for (m in arc.richTexts.keys) {
+            val rt = arc.decodeRichTextArgb(m)
+            assertEquals(rt.width * rt.height, rt.argb.size)
+        }
+        for (skey in arc.sounds.keys) {
+            val snd = arc.extractSoundAudio(skey)
+            assertEquals("wav", snd.format)
+            assertTrue(snd.bytes.size > 44)
+            assertEquals("RIFF", String(snd.bytes, 0, 4, Charsets.ISO_8859_1))
+            assertEquals("WAVE", String(snd.bytes, 8, 4, Charsets.ISO_8859_1))
+        }
+    }
+
+    @Test
     fun verifiesOptionalRetailDcrIfPresent() {
         val path = System.getenv("WBD3_DCR") ?: return
         val file = File(path)

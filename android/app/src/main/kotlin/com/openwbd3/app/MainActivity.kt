@@ -136,55 +136,59 @@ class MainActivity : Activity() {
             root.addView(err)
         }
 
-        val btnRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(0, 6, 0, 14)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            )
-        }
-        for (variant in GameVariant.values()) {
-            val file = dcrFileFor(variant)
-            val ready = file.exists() && file.length() > 0L
-            val card = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
+        val variants = GameVariant.values()
+        for (rowStart in variants.indices step 2) {
+            val btnRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
-                setBackgroundColor(if (ready) Color.rgb(24, 58, 48) else Color.rgb(30, 38, 56))
-                setPadding(24, 18, 24, 18)
+                setPadding(0, 6, 0, 8)
                 layoutParams = LinearLayout.LayoutParams(
-                    0,
+                    LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT,
-                    1f,
-                ).apply { setMargins(10, 0, 10, 0) }
+                )
             }
-            val nameTv = TextView(this).apply {
-                text = variant.displayName
-                textSize = 15f
-                setTextColor(Color.WHITE)
-                gravity = Gravity.CENTER
-            }
-            val statusTv = TextView(this).apply {
-                text = if (ready) "Ready (${file.length() / 1024} KB)" else "Not imported (${variant.defaultFilename})"
-                textSize = 11.5f
-                setTextColor(if (ready) Color.rgb(130, 245, 190) else Color.rgb(175, 190, 215))
-                gravity = Gravity.CENTER
-                setPadding(0, 4, 0, 12)
-            }
-            val actionBtn = Button(this).apply {
-                text = if (ready) "Play" else "Import .dcr"
-                textSize = 14f
-                setOnClickListener {
-                    if (ready) tryStartGame(file) else openDcrPicker()
+            for (idx in rowStart until minOf(rowStart + 2, variants.size)) {
+                val variant = variants[idx]
+                val file = dcrFileFor(variant)
+                val ready = file.exists() && file.length() > 0L
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    setBackgroundColor(if (ready) Color.rgb(24, 58, 48) else Color.rgb(30, 38, 56))
+                    setPadding(20, 14, 20, 14)
+                    layoutParams = LinearLayout.LayoutParams(
+                        0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        1f,
+                    ).apply { setMargins(8, 0, 8, 0) }
                 }
+                val nameTv = TextView(this).apply {
+                    text = variant.displayName
+                    textSize = 15f
+                    setTextColor(Color.WHITE)
+                    gravity = Gravity.CENTER
+                }
+                val statusTv = TextView(this).apply {
+                    text = if (ready) "Ready (${file.length() / 1024} KB)" else "Not imported (${variant.defaultFilename})"
+                    textSize = 11.5f
+                    setTextColor(if (ready) Color.rgb(130, 245, 190) else Color.rgb(175, 190, 215))
+                    gravity = Gravity.CENTER
+                    setPadding(0, 3, 0, 8)
+                }
+                val actionBtn = Button(this).apply {
+                    text = if (ready) "Play" else "Import .dcr"
+                    textSize = 13.5f
+                    setOnClickListener {
+                        if (ready) tryStartGame(file) else openDcrPicker()
+                    }
+                }
+                card.addView(nameTv)
+                card.addView(statusTv)
+                card.addView(actionBtn)
+                btnRow.addView(card)
             }
-            card.addView(nameTv)
-            card.addView(statusTv)
-            card.addView(actionBtn)
-            btnRow.addView(card)
+            root.addView(btnRow)
         }
-        root.addView(btnRow)
 
         val expected = TextView(this).apply {
             text = getString(R.string.expected_hash)
@@ -298,14 +302,14 @@ class MainActivity : Activity() {
                 "Resume",
                 "Restart Level",
                 "Options (Controls / Size / Haptics)",
-                "Switch / Import Game (WBD 2 / 3 / 4)",
+                "Switch / Import Game (WBD 1 / 2 / 3 / 4)",
                 "Main Menu",
             )
         } else {
             arrayOf(
                 "Resume",
                 "Options (Controls / Size / Haptics)",
-                "Switch / Import Game (WBD 2 / 3 / 4)",
+                "Switch / Import Game (WBD 1 / 2 / 3 / 4)",
                 "High Scores",
             )
         }
@@ -322,7 +326,7 @@ class MainActivity : Activity() {
                         enableImmersiveMode()
                     }
                     "Options (Controls / Size / Haptics)" -> showSettingsDialog()
-                    "Switch / Import Game (WBD 2 / 3 / 4)" -> showGameLibraryDialog()
+                    "Switch / Import Game (WBD 1 / 2 / 3 / 4)" -> showGameLibraryDialog()
                     "Main Menu" -> {
                         gv.returnToMainMenu()
                         enableImmersiveMode()
@@ -356,7 +360,7 @@ class MainActivity : Activity() {
                 }
                 "${v.displayName}  [$status]"
             } else {
-                "Import another .dcr file (auto-detects WBD 2 / 3 / 4)…"
+                "Import another .dcr file (auto-detects WBD 1 / 2 / 3 / 4)…"
             }
         }
         AlertDialog.Builder(this)

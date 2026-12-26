@@ -104,3 +104,12 @@ Both **Waterballoon Drop 2** (`311,453` bytes) and **Waterballoon Drop 4** (`1,0
 | Stripped `KEY*` Entries | None | `KEY*` may reference stripped authoring chunks (such as `Thum`) absent from `ABMP`; loaders must verify `rid in entries` before reading |
 | Bitmap `bpp` & 32-bit `BITD` | `spec[22..24]` big-endian `u16` (`1`, `8`, `16`) | `spec[22]` holds flags and `spec[23]` holds `bpp` (`1`, `8`, `16`, or `32`). 32-bit scanlines store 4 planar channels (`A`, `R`, `G`, `B`, each `pitch / 4` bytes wide) |
 | Text & Embedded GIFs (`type = 15`, `XMED`) | `RTE1`/`RTE2` (`type = 12`) | Director 7 `TextXtra` (`XMED`) embeds plain text inside section `\x030002...\x00<hexlen>,<text>`. Animated GIF Xtra members store raw `GIF87a`/`GIF89a` bytes directly in `XMED` (center-registered on stage, used for WBD4's `SplashFull` and `GameOver` screens) |
+
+## 10. Director 5.0 Differences (`3DJROOF.dcr`, Waterballoon Drop 1)
+
+The original March 1997 release (`3DJROOF.dcr`, `295,977` bytes) is a **Macromedia Director 5.0 (`dirVersion = 1217`)** big-endian `RIFX`/`FGDM` movie:
+
+- **Config chunk:** Named `VWCF` (80 bytes) instead of `DRCF`; shares the same stage rect (`384 × 264`) and frame rate (`15` FPS at byte `54`).
+- **System palette (`paletteId = -101`):** Contains no embedded `CLUT` chunk; all 8-bit bitmaps reference Director 5's built-in `System - Win` (`-101`) 256-color palette (index `0` = white `#FFFFFF`, index `255` = black `#000000`, reversed Windows 20 static colors + 6×6×6 cube).
+- **Score (`VWSC`, `framesVersion = 7`):** Omits the D6/D7 outer sub-stream offset table. The 20-byte header `(size:u32, hdrSz=20:u32, framesCount:u32, framesVersion=7:u16, recSz=24:u16, numChans=50:u16, unk:u16)` is immediately followed by delta-encoded frames across `2` header channels + `48` sprite channels (`sprite N` is channel `N + 1`). Within each 24-byte sprite record: `stype = rec[0]`, `ink = rec[1] & 0x3F`, `castLib = u16(rec[2..4])`, `memberNum = u16(rec[4..6])`, `fg = rec[10]`, `bg = rec[11]`, and `(locV, locH, h, w)` at `rec[12..20]`.
+- **Audio (`snd `, `compType = 0`):** All `9` sound effects are zlib-compressed **Macintosh Format 2 `snd `** resources using `extSoundHeader` (`encode = 0xFF`, 64-byte header at offset `14`), containing 22,050 Hz mono 8-bit unsigned PCM samples wrapped directly into standard 44-byte RIFF `WAVE` headers at load time.

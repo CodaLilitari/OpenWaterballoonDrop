@@ -165,7 +165,7 @@ class Wbd3Engine(
     val stageHeight: Int = archive.stageHeight
     val frameRate: Int = archive.frameRate.coerceAtLeast(1)
 
-    val supportsDuck: Boolean = gameVariant != GameVariant.WBD2
+    val supportsDuck: Boolean = (gameVariant != GameVariant.WBD1 && gameVariant != GameVariant.WBD2)
 
     val activityDb: ActivityDatabase = run {
         val candidates = listOf(
@@ -183,11 +183,12 @@ class Wbd3Engine(
 
     // Variant-specific geometry constants (verified from decompiled Lingo)
     private val bomberRightLimitH: Int = when (gameVariant) {
-        GameVariant.WBD2 -> 332
+        GameVariant.WBD1, GameVariant.WBD2 -> 332
         GameVariant.WBD3 -> BOMBER_RIGHT_H
         GameVariant.WBD4 -> 437
     }
     private val bomberStartV: Int = when (gameVariant) {
+        GameVariant.WBD1 -> 32
         GameVariant.WBD4 -> 46
         else -> BOMBER_START_V
     }
@@ -200,11 +201,16 @@ class Wbd3Engine(
         else -> AWNING_RECT
     }
     private val ultimateHighScore: Int = when (gameVariant) {
+        GameVariant.WBD1 -> 4000
         GameVariant.WBD4 -> 25000
         else -> ULTIMATE_HIGH_SCORE
     }
 
-    var screen: GameScreen = if (gameVariant == GameVariant.WBD2) GameScreen.START else GameScreen.SPLASH
+    var screen: GameScreen = if (gameVariant == GameVariant.WBD1 || gameVariant == GameVariant.WBD2) {
+        GameScreen.START
+    } else {
+        GameScreen.SPLASH
+    }
         private set
 
     var ticks: Int = 0
@@ -721,6 +727,11 @@ class Wbd3Engine(
 
         if (spec.stationary) {
             if (key == "WINDOWPILOT") launchAirplane(difficulty)
+            val spawnX = if (gameVariant == GameVariant.WBD1 && key == "PACGUY") {
+                if (rng.nextBoolean()) spec.locH else spec.locH - 200
+            } else {
+                spec.locH
+            }
             targets[slot] = ActiveTarget(
                 typeKey = key,
                 spec = spec,
@@ -728,7 +739,7 @@ class Wbd3Engine(
                 goingRight = true,
                 leftBaseMem = leftMem,
                 rightBaseMem = rightMem,
-                x = spec.locH,
+                x = spawnX,
                 y = spec.locV,
                 currentMember = leftMem,
                 state = TargetState.EMERGING,
@@ -919,7 +930,7 @@ class Wbd3Engine(
             bomberVelH = 0
         } else if (bomberH > bomberRightLimitH && bomberState != BomberState.DYING && bomberState != BomberState.ALIENATED) {
             bomberH = bomberRightLimitH
-            if (gameVariant == GameVariant.WBD2) {
+            if (gameVariant == GameVariant.WBD1 || gameVariant == GameVariant.WBD2) {
                 bomberState = BomberState.IDLE
                 bomberMember = memCenterBomber
                 bomberVelH = 0
@@ -1230,7 +1241,11 @@ class Wbd3Engine(
 
         val baseMem = if (t.goingRight) t.rightBaseMem else t.leftBaseMem
         val memW = archive.bitmaps[baseMem]?.width ?: 40
-        val moveStep = if (gameVariant == GameVariant.WBD2) (2 + 2 * t.difficulty) else t.difficulty
+        val moveStep = if (gameVariant == GameVariant.WBD1 || gameVariant == GameVariant.WBD2) {
+            2 + 2 * t.difficulty
+        } else {
+            t.difficulty
+        }
 
         when (t.state) {
             TargetState.PUPPY_PEE -> {
@@ -1631,9 +1646,10 @@ class Wbd3Engine(
     fun hitPercentage(): Int = (100.0 * hitsThisRound.toDouble() / AMMO_START_COUNT.toDouble()).toInt().coerceIn(0, 100)
 
     fun gameOverMessage(): String {
+        val comments = if (gameVariant == GameVariant.WBD1) WBD1_GAME_OVER_COMMENTS else GAME_OVER_COMMENTS
         val ratio = totalScore.toDouble() / ultimateHighScore.toDouble()
-        val idx = (ratio * GAME_OVER_COMMENTS.size).toInt().coerceIn(1, GAME_OVER_COMMENTS.size)
-        return "You finished the game with ${GAME_OVER_COMMENTS[idx - 1]} score."
+        val idx = (ratio * comments.size).toInt().coerceIn(1, comments.size)
+        return "You finished the game with ${comments[idx - 1]} score."
     }
 
     fun spriteRect(memberNum: Int, locH: Int, locV: Int): RectI {
@@ -1762,7 +1778,11 @@ class Wbd3Engine(
     private fun buildPlayingRenderList(dst: MutableList<RenderSprite>, texts: MutableList<RenderText>) {
         val fnum = archive.labels["RoofBomber1"]
         val scoreList = if (fnum != null) archive.frameSprites[fnum].orEmpty() else emptyList()
-        val hudColor = if (gameVariant == GameVariant.WBD2) 0x000000 else 0xFFFF99
+        val hudColor = when (gameVariant) {
+            GameVariant.WBD1 -> 0x0000FF
+            GameVariant.WBD2 -> 0x000000
+            else -> 0xFFFF99
+        }
 
         // 1. Sky + billboard (channel 1) and HUD labels (channels 2, 4, 6)
         for (sp in scoreList) {
@@ -1780,6 +1800,7 @@ class Wbd3Engine(
 
         // HUD values matching variant's Stats Display Manager Obj
         val (hx, hyScore, hyAmmo, hyTimer) = when (gameVariant) {
+            GameVariant.WBD1 -> intArrayOf(65, 15, 26, 37)
             GameVariant.WBD2 -> intArrayOf(122, 15, 26, 37)
             GameVariant.WBD4 -> intArrayOf(94, 24, 35, 46)
             GameVariant.WBD3 -> intArrayOf(75, 16, 27, 38)
@@ -1791,14 +1812,15 @@ class Wbd3Engine(
             texts.add(RenderText("BONUS 2X!", stageWidth / 2, 16, 120, 0xFF4444, 12f, bold = true, centered = true))
         }
 
-        // 2. Joe / Bill on the rooftop (channel 9 — behind the brick building!)
+        // 2. Joe / Bill on the rooftop (channel 8 in WBD1, channel 9 in WBD2/3/4 — behind the brick building!)
         if (bomberMember != 0 && archive.bitmaps.containsKey(bomberMember)) {
             dst.add(RenderSprite(bomberMember, bomberH, bomberV, transparentBg = true))
         }
 
-        // 3. Brick building & street (channel 10) + WBD4 awning sprite (channel 11)
+        // 3. Brick building & street (channel 9 in WBD1, channel 10 in WBD2/3/4) + WBD4 awning sprite (channel 11)
+        val buildingChans = if (gameVariant == GameVariant.WBD1) setOf(9) else setOf(10, 11)
         for (sp in scoreList) {
-            if ((sp.channel == 10 || sp.channel == 11) && archive.bitmaps.containsKey(sp.memberNum)) {
+            if (sp.channel in buildingChans && archive.bitmaps.containsKey(sp.memberNum)) {
                 dst.add(RenderSprite(sp.memberNum, sp.locH, sp.locV, sp.ink == 36 || sp.ink == 8))
             }
         }
@@ -1836,8 +1858,8 @@ class Wbd3Engine(
             }
         }
 
-        // WBD2 awning foreground overlay (channel 29)
-        if (gameVariant == GameVariant.WBD2) {
+        // WBD1 & WBD2 awning foreground overlay (channel 29)
+        if (gameVariant == GameVariant.WBD1 || gameVariant == GameVariant.WBD2) {
             scoreList.firstOrNull { it.channel == 29 }?.let { sp ->
                 if (archive.bitmaps.containsKey(sp.memberNum)) {
                     dst.add(RenderSprite(sp.memberNum, sp.locH, sp.locV, true))
@@ -1881,18 +1903,19 @@ class Wbd3Engine(
         texts: MutableList<RenderText>,
         buttons: List<ButtonDef>,
     ) {
-        val labelColor = if (gameVariant == GameVariant.WBD2) 0xFFFFFF else 0x000000
+        val labelColor = if (gameVariant == GameVariant.WBD1 || gameVariant == GameVariant.WBD2) 0xFFFFFF else 0x000000
         addScoreFrame(dst, texts, "RoofTally", xmedColor = labelColor)
         val reason = roundReason ?: RoundEndReason.TIME
-        val portraitName = if (gameVariant == GameVariant.WBD2) reason.wbd2Portrait else reason.wbd3Portrait
+        val useWbd12Portrait = (gameVariant == GameVariant.WBD1 || gameVariant == GameVariant.WBD2)
+        val portraitName = if (useWbd12Portrait) reason.wbd2Portrait else reason.wbd3Portrait
         val portrait = memberOrZero(portraitName)
         if (portrait != 0 && archive.bitmaps.containsKey(portrait)) {
             val (px, py) = when (gameVariant) {
-                GameVariant.WBD2 -> 260 to 112
+                GameVariant.WBD1, GameVariant.WBD2 -> 260 to 112
                 GameVariant.WBD4 -> 241 to 165
                 GameVariant.WBD3 -> 191 to 135
             }
-            dst.add(RenderSprite(portrait, px, py, transparentBg = (gameVariant == GameVariant.WBD2)))
+            dst.add(RenderSprite(portrait, px, py, transparentBg = useWbd12Portrait))
         }
         addButtonsToSprites(dst, buttons)
 
@@ -1901,7 +1924,7 @@ class Wbd3Engine(
         val timeFmt = "$mins:${secs.toString().padStart(2, '0')}"
 
         when (gameVariant) {
-            GameVariant.WBD2 -> {
+            GameVariant.WBD1, GameVariant.WBD2 -> {
                 texts.add(RenderText("${currentLevelIndex + 1}", 189, 92, 70, 0xFFFF00, 11f, bold = true))
                 texts.add(RenderText("${hitPercentage()}%", 189, 110, 70, 0xFFFF00, 11f, bold = true))
                 texts.add(RenderText("$totalScore", 189, 127, 70, 0xFFFF00, 11f, bold = true))
@@ -1930,10 +1953,14 @@ class Wbd3Engine(
         texts: MutableList<RenderText>,
         buttons: List<ButtonDef>,
     ) {
-        val col = if (gameVariant == GameVariant.WBD2) 0xFFFFFF else 0x000000
+        val col = if (gameVariant == GameVariant.WBD1 || gameVariant == GameVariant.WBD2) 0xFFFFFF else 0x000000
         addScoreFrame(dst, texts, "GameOver", xmedColor = col)
         addButtonsToSprites(dst, buttons)
         when (gameVariant) {
+            GameVariant.WBD1 -> {
+                texts.add(RenderText("$totalScore", 189, 158, 70, 0xFFFF00, 11f, bold = true))
+                texts.add(RenderText(gameOverMessage(), 87, 178, 135, 0xFFFFFF, 9.5f))
+            }
             GameVariant.WBD2 -> {
                 texts.add(RenderText("$totalScore", 189, 115, 70, 0xFFFF00, 11f, bold = true))
                 texts.add(RenderText(gameOverMessage(), 87, 152, 135, 0xFFFFFF, 10f))
@@ -1967,9 +1994,10 @@ class Wbd3Engine(
         }
         addButtonsToSprites(dst, buttons)
         val cx = stageWidth / 2
-        val headerColor = if (gameVariant == GameVariant.WBD2) 0xFFFF00 else 0x000080
-        val rowColor = if (gameVariant == GameVariant.WBD2) 0xFFFFFF else 0x000000
-        val scoreColor = if (gameVariant == GameVariant.WBD2) 0x66FF99 else 0x800000
+        val darkPlate = (gameVariant == GameVariant.WBD1 || gameVariant == GameVariant.WBD2)
+        val headerColor = if (darkPlate) 0xFFFF00 else 0x000080
+        val rowColor = if (darkPlate) 0xFFFFFF else 0x000000
+        val scoreColor = if (darkPlate) 0x66FF99 else 0x800000
         val topY = if (gameVariant == GameVariant.WBD4) 110 else 76
         texts.add(RenderText("${gameVariant.displayName.uppercase()} TOP SCORES", cx, topY, stageWidth - 80, headerColor, 11f, bold = true, centered = true))
         if (highScores.isEmpty()) {
@@ -1983,10 +2011,40 @@ class Wbd3Engine(
         }
     }
 
-    private fun buildTargetSpecs(): Map<String, TargetSpec> {
-        if (gameVariant == GameVariant.WBD4) return buildWbd4TargetSpecs()
-        return buildWbd23TargetSpecs()
+    private fun buildTargetSpecs(): Map<String, TargetSpec> = when (gameVariant) {
+        GameVariant.WBD1 -> buildWbd1TargetSpecs()
+        GameVariant.WBD4 -> buildWbd4TargetSpecs()
+        else -> buildWbd23TargetSpecs()
     }
+
+    private fun buildWbd1TargetSpecs(): Map<String, TargetSpec> = mapOf(
+        "PINKWOMAN" to TargetSpec(false, 0, 210, "LBoundPinkWoman1", "RBoundPinkWoman1",
+            intArrayOf(0, 1, 2, 3), intArrayOf(), intArrayOf(4, 4, 4, 4, 4, 4, 4), SoundId.OOH, 12),
+        "GREENMAN" to TargetSpec(false, 0, 225, "LBoundGreenMan1", "RBoundGreenMan1",
+            intArrayOf(0, 1, 2, 3), intArrayOf(), intArrayOf(4, 5, 6, 5, 6, 5, 6, 5, 6), SoundId.SKATER_HIT, 20),
+        "SKATER" to TargetSpec(false, 0, 211, "LBoundSkater1", "RBoundSkater1",
+            intArrayOf(0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 2), intArrayOf(),
+            intArrayOf(3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4), SoundId.DUDE, 11),
+        "CAB" to TargetSpec(false, 0, 218, "LBoundCab1", "RBoundCab1",
+            intArrayOf(0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1), intArrayOf(), intArrayOf(), SoundId.CAR_HIT, 3),
+        "COP" to TargetSpec(false, 0, 218, "LBound Cop Car 1", "RBound Cop Car 1",
+            intArrayOf(0, 0), intArrayOf(),
+            intArrayOf(1, 1, 2, 2, 3, 3, 2, 2, 3, 3, 2, 2, 3, 3, 2, 2, 3, 3, 2, 2, 3, 3, 2, 2, 3, 3, 2, 2, 3, 3, 2, 2, 3, 3, 2, 2, 3, 3, 2, 2, 3, 3),
+            SoundId.COP_CAR, 0),
+        "OLDLADY" to TargetSpec(false, 0, 214, "LBoundOldLady1", "RBoundOldLady1",
+            intArrayOf(0, 0, 0, 1, 1, 1), intArrayOf(),
+            intArrayOf(
+                2, 2, 3, 3, 2, 2, 3, 3, 2, 2, 4, 4, 4, 4,
+                5, 5, 6, 6, 5, 5, 6, 6, 5, 5, 6, 6, 5, 5, 6, 6, 5, 5, 6, 6,
+                5, 5, 6, 6, 5, 5, 6, 6, 5, 5, 6, 6, 5, 5, 6, 6, 5, 5, 6, 6,
+                4, 4, 4, 7, 7, 7, 8, 8, 8, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9,
+            ),
+            SoundId.OLD_LADY, 0),
+        "PACGUY" to TargetSpec(true, 300, 242, "PACGUY1", "PACGUY1",
+            intArrayOf(0, 0, 0, 0, 1, 2, 3),
+            intArrayOf(4, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5, 4, 4, 4, 4, 6, 6, 6, 6, 6, 6),
+            intArrayOf(7, 7, 7, 7, 3, 2, 1, 0, 0, 0, 0), SoundId.HEY_CUT_THAT_OUT, 25),
+    )
 
     private fun buildWbd4TargetSpecs(): Map<String, TargetSpec> = mapOf(
         "LING" to TargetSpec(false, 0, 238, "Ling1", "Ling1",
@@ -2171,6 +2229,10 @@ class Wbd3Engine(
             7, 7, 7, 8, 8, 8, 9, 9, 9, 10, 10, 10,
             11, 11, 11, 12, 12, 12, 11, 11, 11, 12, 12, 12,
             11, 11, 11, 12, 12, 12, 11, 11, 10, 10, 9, 9, 8, 8, 7, 7,
+        )
+        private val WBD1_GAME_OVER_COMMENTS = listOf(
+            "a pathetic", "a lousy", "a mediocre", "a decent",
+            "a good", "a great", "a fantastic", "an unreal",
         )
         private val GAME_OVER_COMMENTS = listOf(
             "an embarrassing", "a pathetic", "a lousy", "a lame", "a dull",
