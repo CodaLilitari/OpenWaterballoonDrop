@@ -2,24 +2,25 @@ package com.openwbd3.app
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ActivityNotFoundException
 import android.content.Intent
-import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
-import android.view.Gravity
+import android.text.InputFilter
+import android.util.AtomicFile
 import android.view.View
 import android.view.WindowManager
-import android.widget.Button
+import android.widget.ArrayAdapter
 import android.widget.EditText
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
 import android.widget.Toast
 import com.openwbd3.core.dcr.DcrArchive
 import com.openwbd3.core.dcr.GameVariant
 import com.openwbd3.core.game.GameScreen
 import com.openwbd3.core.game.Wbd3Engine
+import com.openwbd3.core.game.openMovie
+import com.openwbd3.core.game.readMovie
 import java.io.File
+import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
     private lateinit var highScores: LocalHighScores
@@ -27,6 +28,8 @@ class MainActivity : Activity() {
     private var assets: DcrAndroidAssets? = null
     private var engine: Wbd3Engine? = null
     private var gameView: Wbd3GameView? = null
+    private val loader = Executors.newSingleThreadExecutor()
+    private var progress: AlertDialog? = null
 
     private fun dcrFileFor(variant: GameVariant): File = File(filesDir, "${variant.id}.dcr")
 
@@ -44,9 +47,7 @@ class MainActivity : Activity() {
         highScores = LocalHighScores(this)
         settings = AppSettings(this)
         migrateLegacyWbd3File()
-
-        // Always open the Trilogy Hub so WBD 2, 3, and 4 can be launched or imported directly.
-        showSetupView(null)
+        showSetupView()
     }
 
     override fun onResume() {
@@ -55,30 +56,19 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
-        gameView?.let { gv ->
-            if (gv.currentScreen() == GameScreen.PLAYING) {
-                gv.clearInputs()
-                gv.paused = true
-            }
-        }
+        gameView?.pauseForInterruption()
         super.onPause()
     }
 
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
-        val gv = gameView
-        if (gv != null) {
-            gv.clearInputs()
-            gv.paused = true
-            showPauseDialog()
-        } else {
-            super.onBackPressed()
-        }
+        if (gameView != null) showPauseDialog() else super.onBackPressed()
     }
 
     override fun onDestroy() {
+        loader.shutdownNow()
+        progress?.dismiss()
         assets?.release()
-        assets = null
         super.onDestroy()
     }
 
@@ -94,115 +84,17 @@ class MainActivity : Activity() {
             )
     }
 
-    private fun showSetupView(errorMessage: String?) {
+    private fun installedGames() = GameVariant.values().filterTo(mutableSetOf()) { dcrFileFor(it).length() > 0 }
+
+    private fun showSetupView(error: String? = null) {
         gameView = null
         engine = null
+        setContentView(TrilogyHub(this, installedGames(), settings.lastGameId, highScores, error) { game ->
+            if (game == null) openDcrPicker() else loadGame(saved = game)
+        })
         assets?.release()
         assets = null
-        val scroll = ScrollView(this).apply {
-            setBackgroundColor(Color.rgb(16, 22, 34))
-            isFillViewport = true
-        }
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(48, 28, 48, 28)
-        }
-
-        val title = TextView(this).apply {
-            text = getString(R.string.setup_title)
-            textSize = 24f
-            setTextColor(Color.rgb(110, 200, 255))
-            gravity = Gravity.CENTER
-        }
-        val subtitle = TextView(this).apply {
-            text = getString(R.string.setup_subtitle)
-            textSize = 13.5f
-            setTextColor(Color.rgb(220, 230, 245))
-            gravity = Gravity.CENTER
-            setPadding(0, 10, 0, 14)
-        }
-
-        root.addView(title)
-        root.addView(subtitle)
-        if (!errorMessage.isNullOrBlank()) {
-            val err = TextView(this).apply {
-                text = errorMessage
-                textSize = 13f
-                setTextColor(Color.rgb(255, 120, 120))
-                gravity = Gravity.CENTER
-                setPadding(0, 0, 0, 12)
-            }
-            root.addView(err)
-        }
-
-        val btnRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(0, 6, 0, 14)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            )
-        }
-        for (variant in GameVariant.values()) {
-            val file = dcrFileFor(variant)
-            val ready = file.exists() && file.length() > 0L
-            val card = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                setBackgroundColor(if (ready) Color.rgb(24, 58, 48) else Color.rgb(30, 38, 56))
-                setPadding(24, 18, 24, 18)
-                layoutParams = LinearLayout.LayoutParams(
-                    0,
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    1f,
-                ).apply { setMargins(10, 0, 10, 0) }
-            }
-            val nameTv = TextView(this).apply {
-                text = variant.displayName
-                textSize = 15f
-                setTextColor(Color.WHITE)
-                gravity = Gravity.CENTER
-            }
-            val statusTv = TextView(this).apply {
-                text = if (ready) "Ready (${file.length() / 1024} KB)" else "Not imported (${variant.defaultFilename})"
-                textSize = 11.5f
-                setTextColor(if (ready) Color.rgb(130, 245, 190) else Color.rgb(175, 190, 215))
-                gravity = Gravity.CENTER
-                setPadding(0, 4, 0, 12)
-            }
-            val actionBtn = Button(this).apply {
-                text = if (ready) "Play" else "Import .dcr"
-                textSize = 14f
-                setOnClickListener {
-                    if (ready) tryStartGame(file) else openDcrPicker()
-                }
-            }
-            card.addView(nameTv)
-            card.addView(statusTv)
-            card.addView(actionBtn)
-            btnRow.addView(card)
-        }
-        root.addView(btnRow)
-
-        val expected = TextView(this).apply {
-            text = getString(R.string.expected_hash)
-            textSize = 11.5f
-            setTextColor(Color.rgb(155, 175, 200))
-            gravity = Gravity.CENTER
-            setPadding(0, 0, 0, 10)
-        }
-        root.addView(expected)
-
-        val pickBtn = Button(this).apply {
-            text = getString(R.string.select_dcr)
-            textSize = 14f
-            setOnClickListener { openDcrPicker() }
-        }
-        root.addView(pickBtn)
-        scroll.addView(root)
-        setContentView(scroll)
+        enableImmersiveMode()
     }
 
     @Suppress("DEPRECATION")
@@ -211,237 +103,228 @@ class MainActivity : Activity() {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "*/*"
         }
-        startActivityForResult(intent, REQ_PICK_DCR)
+        try {
+            startActivityForResult(intent, REQ_PICK_DCR)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, "No Android document picker available.", Toast.LENGTH_LONG).show()
+            resumeGame()
+        }
     }
 
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQ_PICK_DCR && resultCode == RESULT_OK) {
-            val uri: Uri = data?.data ?: return
-            importDcrUri(uri)
-        } else if (requestCode == REQ_PICK_DCR) {
-            gameView?.let {
-                it.paused = false
-                enableImmersiveMode()
+        if (requestCode != REQ_PICK_DCR) return
+        val uri = data?.data
+        if (resultCode == RESULT_OK && uri != null) loadGame(uri = uri) else resumeGame()
+    }
+
+    /** Prepare the whole game before replacing either the active session or its disk copy. */
+    private fun loadGame(saved: GameVariant? = null, uri: Uri? = null) {
+        if (progress != null) return
+        progress = AlertDialog.Builder(this)
+            .setMessage(R.string.loading)
+            .setCancelable(false)
+            .show()
+        loader.execute {
+            var pending: DcrAndroidAssets? = null
+            try {
+                val stream = if (uri != null) {
+                    contentResolver.openInputStream(uri) ?: error("Could not read the selected file.")
+                } else {
+                    AtomicFile(dcrFileFor(requireNotNull(saved))).openRead()
+                }
+                val bytes = stream.use(::readMovie)
+                val newEngine = openMovie(bytes, saved)
+                val archive = newEngine.archive
+                val variant = newEngine.gameVariant
+                newEngine.setHighScores(highScores.load(variant.id))
+                val newAssets = DcrAndroidAssets(applicationContext, archive)
+                pending = newAssets
+                if (uri != null) {
+                    val file = AtomicFile(dcrFileFor(variant))
+                    val out = file.startWrite()
+                    try {
+                        out.write(bytes)
+                        file.finishWrite(out)
+                    } catch (e: Exception) {
+                        file.failWrite(out)
+                        throw e
+                    }
+                }
+                runOnUiThread {
+                    if (isDestroyed || isFinishing) {
+                        newAssets.release()
+                    } else {
+                        progress?.dismiss()
+                        progress = null
+                        startGame(newEngine, newAssets)
+                        if (uri != null) {
+                            val message = if (archive.sha256 in DcrArchive.KNOWN_RETAIL_HASHES) {
+                                "Imported ${variant.displayName}"
+                            } else {
+                                "Loaded non-standard ${variant.displayName} (SHA-256 ${archive.sha256.take(12)}…)"
+                            }
+                            Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                pending?.release()
+                runOnUiThread {
+                    if (isDestroyed || isFinishing) return@runOnUiThread
+                    progress?.dismiss()
+                    progress = null
+                    val error = "Could not open ${saved?.defaultFilename ?: "this file"}. " +
+                        (e.message ?: "Check that it is a Waterballoon Drop 2, 3 or 4 movie.")
+                    if (gameView == null) {
+                        showSetupView(error)
+                    } else {
+                        Toast.makeText(this, error, Toast.LENGTH_LONG).show()
+                        showPauseDialog()
+                    }
+                }
             }
         }
     }
 
-    private fun importDcrUri(uri: Uri) {
-        try {
-            val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                ?: error("Could not read selected file")
-            val arc = DcrArchive(bytes)
-            val variant = arc.detectGameVariant()
-            dcrFileFor(variant).writeBytes(bytes)
-            settings.lastGameId = variant.id
-            if (arc.sha256 !in DcrArchive.KNOWN_RETAIL_HASHES) {
-                Toast.makeText(
-                    this,
-                    "Loaded non-standard ${variant.displayName} DCR (SHA-256 ${arc.sha256.take(12)}…)",
-                    Toast.LENGTH_LONG
-                ).show()
-            } else {
-                Toast.makeText(this, "Imported ${variant.displayName}", Toast.LENGTH_SHORT).show()
-            }
-            startWithArchive(arc)
-        } catch (t: Throwable) {
-            showSetupView("Failed to load DCR file: ${t.message}")
-        }
-    }
-
-    private fun tryStartGame(file: File) {
-        try {
-            val arc = DcrArchive(file.readBytes())
-            val variant = arc.detectGameVariant()
-            settings.lastGameId = variant.id
-            startWithArchive(arc)
-        } catch (t: Throwable) {
-            showSetupView("Saved ${file.name} could not be parsed: ${t.message}")
-        }
-    }
-
-    private fun startWithArchive(arc: DcrArchive) {
-        assets?.release()
-        val newAssets = DcrAndroidAssets(this, arc).apply {
-            muted = settings.muted
-        }
-        val newEngine = Wbd3Engine(arc).apply {
-            setHighScores(this@MainActivity.highScores.load(gameVariant.id))
-        }
+    private fun startGame(newEngine: Wbd3Engine, newAssets: DcrAndroidAssets) {
+        val previous = assets
         assets = newAssets
         engine = newEngine
-
+        settings.lastGameId = newEngine.gameVariant.id
         val view = Wbd3GameView(
             context = this,
             engine = newEngine,
             assets = newAssets,
             settings = settings,
-            onRequestPauseMenu = { runOnUiThread { showPauseDialog() } },
-            onRequestGameLibrary = { runOnUiThread { showSetupView(null) } },
-            onRequestSettingsDialog = { runOnUiThread { showSettingsDialog() } },
-            onGameOverScoreQualified = { score -> promptHighScoreName(score) },
+            onRequestPauseMenu = ::showPauseDialog,
+            onRequestGameLibrary = ::showGameLibraryDialog,
+            onRequestSettingsDialog = ::showSettingsDialog,
+            onGameOverScoreQualified = ::promptHighScoreName,
         )
         gameView = view
         setContentView(view)
+        previous?.release()
         view.requestFocus()
         enableImmersiveMode()
     }
 
-    private fun showPauseDialog() {
-        val gv = gameView ?: return
-        val gameTitle = engine?.gameVariant?.displayName ?: "OpenWaterballoonDrop3"
-        val inGame = gv.currentScreen() == GameScreen.PLAYING
-        val options = if (inGame) {
-            arrayOf(
-                "Resume",
-                "Restart Level",
-                "Options (Controls / Size / Haptics)",
-                "Switch / Import Game (WBD 2 / 3 / 4)",
-                "Main Menu",
-            )
-        } else {
-            arrayOf(
-                "Resume",
-                "Options (Controls / Size / Haptics)",
-                "Switch / Import Game (WBD 2 / 3 / 4)",
-                "High Scores",
-            )
-        }
+    private fun resumeGame() {
+        gameView?.paused = false
+        enableImmersiveMode()
+    }
+
+    private fun showActions(title: String, items: List<Pair<String, () -> Unit>>) {
+        gameView?.paused = true
         AlertDialog.Builder(this)
-            .setTitle(if (inGame) "$gameTitle — Paused" else gameTitle)
-            .setItems(options) { _, which ->
-                when (options[which]) {
-                    "Resume" -> {
-                        gv.paused = false
-                        enableImmersiveMode()
-                    }
-                    "Restart Level" -> {
-                        gv.restartCurrentLevel()
-                        enableImmersiveMode()
-                    }
-                    "Options (Controls / Size / Haptics)" -> showSettingsDialog()
-                    "Switch / Import Game (WBD 2 / 3 / 4)" -> showGameLibraryDialog()
-                    "Main Menu" -> {
-                        gv.returnToMainMenu()
-                        enableImmersiveMode()
-                    }
-                    "High Scores" -> {
-                        engine?.openHighScores()
-                        gv.paused = false
-                        enableImmersiveMode()
-                    }
-                }
-            }
-            .setOnCancelListener {
-                gv.paused = false
-                enableImmersiveMode()
-            }
+            .setTitle(title)
+            .setItems(items.map { it.first }.toTypedArray()) { _, index -> items[index].second() }
+            .setOnCancelListener { resumeGame() }
             .show()
+    }
+
+    private fun showPauseDialog() {
+        val game = engine ?: return
+        val inGame = game.screen == GameScreen.PLAYING
+        val title = game.gameVariant.displayName + if (inGame) "  •  Paused" else ""
+        showActions(title, buildList {
+            add("Resume" to ::resumeGame)
+            if (inGame) add("Restart level" to {
+                game.startLevel(game.currentLevelIndex)
+                resumeGame()
+            })
+            add("Controls & sound" to ::showSettingsDialog)
+            add("Switch or import a game" to ::showGameLibraryDialog)
+            if (!inGame) add("High scores" to {
+                game.openHighScores()
+                resumeGame()
+            })
+            if (game.screen != GameScreen.START) add("Main menu" to {
+                game.openStartScreen()
+                resumeGame()
+            })
+        })
     }
 
     private fun showGameLibraryDialog() {
-        val gv = gameView ?: return
-        val currentVariant = engine?.gameVariant
-        val variants = GameVariant.values()
-        val labels = Array(variants.size + 1) { idx ->
-            if (idx < variants.size) {
-                val v = variants[idx]
-                val ready = dcrFileFor(v).let { it.exists() && it.length() > 0L }
+        val current = engine?.gameVariant ?: return
+        val installed = installedGames()
+        showActions("Switch game", buildList {
+            for (variant in GameVariant.values()) {
                 val status = when {
-                    v == currentVariant -> "Playing"
-                    ready -> "Ready — tap to switch"
-                    else -> "Not imported — tap to pick ${v.defaultFilename}"
+                    variant == current -> "Resume"
+                    variant in installed -> "Play"
+                    else -> "Import"
                 }
-                "${v.displayName}  [$status]"
-            } else {
-                "Import another .dcr file (auto-detects WBD 2 / 3 / 4)…"
-            }
-        }
-        AlertDialog.Builder(this)
-            .setTitle("Waterballoon Drop Library")
-            .setItems(labels) { _, which ->
-                if (which < variants.size) {
-                    val v = variants[which]
-                    val f = dcrFileFor(v)
-                    if (v == currentVariant) {
-                        gv.paused = false
-                        enableImmersiveMode()
-                    } else if (f.exists() && f.length() > 0L) {
-                        tryStartGame(f)
-                    } else {
-                        openDcrPicker()
+                add("$status ${variant.displayName}" to {
+                    when {
+                        variant == current -> resumeGame()
+                        variant in installed -> loadGame(saved = variant)
+                        else -> openDcrPicker()
                     }
-                } else {
-                    openDcrPicker()
-                }
+                })
             }
-            .setNegativeButton("Back") { _, _ ->
-                gv.paused = false
-                enableImmersiveMode()
-            }
-            .setOnCancelListener {
-                gv.paused = false
-                enableImmersiveMode()
-            }
-            .show()
+            add("Import another .dcr file" to ::openDcrPicker)
+            add("Exit to library" to { showSetupView() })
+        })
     }
 
     private fun showSettingsDialog() {
-        val gv = gameView ?: return
-        val sizeLabels = arrayOf("Small", "Normal", "Large")
-        val opacityLabels = arrayOf("Subtle", "Normal", "Solid")
-        val items = arrayOf(
-            "Controls: ${if (settings.dragMode) "Rooftop Drag" else "Arcade Pad"}",
-            "Button Size: ${sizeLabels[settings.buttonSizePreset]}",
-            "Button Opacity: ${opacityLabels[settings.buttonOpacityPreset]}",
-            "Haptic Feedback: ${if (settings.hapticsEnabled) "ON" else "OFF"}",
-            "Sound Effects: ${if (settings.muted) "MUTED" else "ON"}",
+        val view = gameView ?: return
+        view.paused = true
+        val size = arrayOf("Small", "Normal", "Large")
+        val opacity = arrayOf("Subtle", "Normal", "Solid")
+        fun labels() = listOf(
+            "Movement    ·    ${if (settings.dragMode) "Rooftop drag" else "Arcade pad"}",
+            "Button size    ·    ${size[settings.buttonSizePreset]}",
+            "Opacity    ·    ${opacity[settings.buttonOpacityPreset]}",
+            "Haptics    ·    ${if (settings.hapticsEnabled) "On" else "Off"}",
+            "Sound    ·    ${if (settings.muted) "Off" else "On"}",
         )
-        AlertDialog.Builder(this)
-            .setTitle("Options")
-            .setItems(items) { _, which ->
-                when (which) {
-                    0 -> settings.dragMode = !settings.dragMode
-                    1 -> settings.buttonSizePreset = (settings.buttonSizePreset + 1) % 3
-                    2 -> settings.buttonOpacityPreset = (settings.buttonOpacityPreset + 1) % 3
-                    3 -> settings.hapticsEnabled = !settings.hapticsEnabled
-                    4 -> settings.muted = !settings.muted
-                }
-                gv.applySettings()
-                showSettingsDialog()
-            }
-            .setPositiveButton("Done") { _, _ ->
-                gv.applySettings()
-                gv.paused = false
-                enableImmersiveMode()
-            }
-            .setOnCancelListener {
-                gv.paused = false
-                enableImmersiveMode()
-            }
+        val builder = AlertDialog.Builder(this)
+        val adapter = ArrayAdapter(builder.context, android.R.layout.simple_list_item_1, labels().toMutableList())
+        val dialog = builder.setTitle("Controls & sound")
+            .setAdapter(adapter, null)
+            .setPositiveButton("Done") { _, _ -> resumeGame() }
+            .setOnCancelListener { resumeGame() }
             .show()
+        // Keep the same dialog and scroll position as the player cycles each option.
+        dialog.listView.setOnItemClickListener { _, _, which, _ ->
+            when (which) {
+                0 -> settings.dragMode = !settings.dragMode
+                1 -> settings.buttonSizePreset = (settings.buttonSizePreset + 1) % size.size
+                2 -> settings.buttonOpacityPreset = (settings.buttonOpacityPreset + 1) % opacity.size
+                3 -> settings.hapticsEnabled = !settings.hapticsEnabled
+                4 -> settings.muted = !settings.muted
+            }
+            view.applySettings()
+            adapter.setNotifyOnChange(false)
+            adapter.clear()
+            adapter.addAll(labels())
+            adapter.notifyDataSetChanged()
+        }
     }
 
     private fun promptHighScoreName(score: Int) {
-        val eng = engine ?: return
+        val game = engine ?: return
         val input = EditText(this).apply {
+            setSingleLine(true)
+            filters = arrayOf(InputFilter.LengthFilter(16))
             setText(highScores.lastPlayerName)
             setSelection(text.length)
         }
         AlertDialog.Builder(this)
-            .setTitle("New High Score: $score!")
-            .setMessage("Enter your name for the ${eng.gameVariant.displayName} high score board:")
+            .setTitle("New high score • $score")
+            .setMessage("Enter your name for ${game.gameVariant.displayName}.")
             .setView(input)
             .setPositiveButton("Save") { _, _ ->
                 val name = input.text.toString().trim().ifEmpty { "JOE" }
                 highScores.lastPlayerName = name
-                val updated = eng.recordHighScore(name)
-                highScores.save(eng.gameVariant.id, updated)
-                enableImmersiveMode()
+                highScores.save(game.gameVariant.id, game.recordHighScore(name))
             }
-            .setNegativeButton("Skip") { _, _ -> enableImmersiveMode() }
+            .setNegativeButton("Skip", null)
+            .setOnDismissListener { enableImmersiveMode() }
             .show()
     }
 

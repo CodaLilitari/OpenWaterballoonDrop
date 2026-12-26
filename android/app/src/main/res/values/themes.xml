@@ -1,5 +1,14 @@
 <resources>
-    <style name="Theme.OpenWbd3" parent="android:Theme.DeviceDefault.NoActionBar.Fullscreen">
-        <item name="android:windowBackground">@android:color/black</item>
+    <style name="Theme.OpenWbd3" parent="android:Theme.Material.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">#071D34</item>
+        <item name="android:colorAccent">#55E3F6</item>
+        <item name="android:alertDialogTheme">@style/WaterDialog</item>
+    </style>
+
+    <style name="WaterDialog" parent="android:Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">#55E3F6</item>
+        <item name="android:colorBackground">#0D304C</item>
+        <item name="android:textColorPrimary">#F3FBFF</item>
+        <item name="android:textColorSecondary">#B7DCEA</item>
     </style>
 </resources>

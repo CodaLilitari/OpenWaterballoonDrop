@@ -6,6 +6,7 @@ set in the environment, an additional test verifies the full retail archive.
 
 from __future__ import annotations
 
+import json
 import os
 import struct
 import sys
@@ -151,6 +152,21 @@ def _build_synthetic_dcr() -> bytes:
 
 
 class TestDcrParser(unittest.TestCase):
+    def test_identification_distinguishes_research_from_supported_titles(self) -> None:
+        result = wbd3_dcr.identify(_build_synthetic_dcr())
+        self.assertIsNone(result["verified_game"])
+        self.assertIsNone(result["research_candidate"])
+        catalog = json.loads((ROOT / "data/known-files.json").read_text(encoding="utf-8"))
+        self.assertEqual({entry["sha256"]: (entry["game_id"], entry["size_bytes"])
+                          for entry in catalog["supported_titles"]}, wbd3_dcr.KNOWN_HASHES)
+        # Substitute the digest of synthetic data into a private copy of the index.
+        from unittest.mock import patch
+        catalog["research_candidates"][0]["sha1_base32_wayback"] = result["sha1_base32_wayback"]
+        with patch.object(Path, "read_text", return_value=json.dumps(catalog)):
+            match = wbd3_dcr.identify(_build_synthetic_dcr())
+        self.assertEqual(match["research_candidate"]["filename"], "3DJROOF.dcr")
+        self.assertIsNone(match["verified_game"])
+
     def test_synthetic_dcr_end_to_end(self) -> None:
         arc = wbd3_dcr.DcrArchive(_build_synthetic_dcr())
         self.assertEqual(arc.dir_version, 1223)

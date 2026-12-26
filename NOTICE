@@ -9,6 +9,9 @@ OpenWaterballoonDrop3 is developed by Andrei Kiralv with AI collaborators, credi
   gameplay engine (android/core), and native Android touch/audio front-end
   (android/app)
 
+  Coda (Codex, OpenAI): desktop interface and packaging, Android interface
+  improvements, shared engine corrections, project documentation and tests
+
 Open-source reference tools consulted offline while documenting the Macromedia
 Director 6 file format. None of their code is included in this repository:
 

@@ -13,6 +13,7 @@
 extracted/
 local-assets/
 dist/
+!android/desktop/src/dist/
 
 # Python
 __pycache__/
@@ -37,3 +38,8 @@ android/.idea/
 Thumbs.db
 *.swp
 *~
+release-out/
+*.apks
+*.idsig
+hs_err_pid*.log
+.kotlin/

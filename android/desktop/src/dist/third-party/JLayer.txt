@@ -1,0 +1,15 @@
+JLayer 1.0.1 (JavaZoom and contributors)
+
+The desktop app uses JLayer to decode sound effects from your own game files.
+The unmodified library is distributed under the GNU Library General Public
+License, version 2 or later. The full license is in LGPL-2.txt.
+
+Portions copyright (C) 1993, 1994 Tobias Bading
+Portions copyright (c) 1991 MPEG/audio software simulation group, All Rights Reserved
+
+You may replace jlayer-1.0.1.jar with a compatible modified version using
+the same filename. It is in app/ in the Windows package and lib/ in the
+Java distribution. Close the app before replacing the library.
+
+Source and individual copyright notices
+https://repo.maven.apache.org/maven2/javazoom/jlayer/1.0.1/jlayer-1.0.1-sources.jar

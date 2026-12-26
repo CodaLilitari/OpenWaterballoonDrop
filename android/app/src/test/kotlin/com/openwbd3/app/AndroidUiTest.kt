@@ -1,0 +1,141 @@
+package com.openwbd3.app
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
+import com.openwbd3.core.dcr.DcrArchive
+import com.openwbd3.core.dcr.GameVariant
+import com.openwbd3.core.dcr.SyntheticDcrBuilder
+import com.openwbd3.core.game.GameScreen
+import com.openwbd3.core.game.HighScoreEntry
+import com.openwbd3.core.game.Wbd3Engine
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w800dp-h400dp-land-mdpi")
+class AndroidUiTest {
+    private fun View.layoutForTest(): Canvas {
+        measure(
+            View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY),
+        )
+        layout(0, 0, 800, 400)
+        return Canvas(Bitmap.createBitmap(800, 400, Bitmap.Config.ARGB_8888)).also { draw(it) }
+    }
+
+    private fun View.tap(x: Float, y: Float) {
+        val now = SystemClock.uptimeMillis()
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val event = MotionEvent.obtain(now, now, action, x, y, 0)
+            try {
+                assertTrue("Unhandled touch at ($x, $y)", dispatchTouchEvent(event))
+            } finally {
+                event.recycle()
+            }
+        }
+    }
+
+    @Test
+    fun primaryTouchStartsEachVariantAndPauseBlocksDrops() {
+        val context = RuntimeEnvironment.getApplication()
+        val settings = AppSettings(context).apply {
+            muted = true
+            hapticsEnabled = false
+            buttonSizePreset = 1
+        }
+        for (variant in GameVariant.values()) {
+            settings.dragMode = false
+            val archive = DcrArchive(SyntheticDcrBuilder.build(includeGameplaySprites = true, variant = variant))
+            val game = Wbd3Engine(archive)
+            assertEquals(variant, game.gameVariant)
+            val assets = DcrAndroidAssets(context, archive)
+            try {
+                var pauses = 0
+                lateinit var view: Wbd3GameView
+                view = Wbd3GameView(
+                    context, game, assets, settings,
+                    onRequestPauseMenu = { pauses++; view.paused = true },
+                    onRequestGameLibrary = { error("Unexpected game switch") },
+                    onRequestSettingsDialog = { error("Unexpected settings dialog") },
+                    onGameOverScoreQualified = { error("Unexpected high score") },
+                )
+                // A detached view lets us exercise input and redraws without advancing the clock.
+                val canvas = view.layoutForTest()
+                view.tap(744f, 340f) // primary action in the lower right
+                if (variant == GameVariant.WBD3) {
+                    assertEquals(GameScreen.START, game.screen)
+                    view.tap(744f, 340f)
+                }
+                assertEquals(variant.id, GameScreen.PLAYING, game.screen)
+                val ammo = game.ammo
+                view.tap(744f, 340f)
+                view.draw(canvas)
+                assertEquals(variant.id, ammo - 1, game.ammo)
+
+                view.tap(56f, 32f) // PAUSE
+                assertTrue(view.paused)
+                assertEquals(1, pauses)
+                view.draw(canvas)
+                view.tap(744f, 340f)
+                assertEquals(variant.id, ammo - 1, game.ammo)
+                view.tap(56f, 32f) // RESUME
+                assertFalse(view.paused)
+                assertEquals(1, pauses)
+
+                view.tap(744f, 32f) // PAD to DRAG
+                assertTrue(AppSettings(context).dragMode)
+                view.draw(canvas)
+                view.tap(744f, 32f)
+                assertFalse(settings.dragMode)
+                view.pauseForInterruption()
+                assertTrue(view.paused)
+                view.tap(400f, 200f) // tap the paused stage
+                assertFalse(view.paused)
+                view.tap(744f, 340f)
+                assertEquals(variant.id, ammo - 2, game.ammo)
+                assertEquals("Drop", view.contentDescription)
+                assertTrue(view.performClick())
+                assertEquals(ammo - 3, game.ammo)
+                assertEquals("Redraws advanced the clock", 0, game.ticks)
+            } finally {
+                assets.release()
+            }
+        }
+    }
+
+    @Test
+    fun libraryShowsScoresAndRoutesEachCardToPlayOrImport() {
+        val context = RuntimeEnvironment.getApplication()
+        val scores = LocalHighScores(context)
+        scores.save(GameVariant.WBD3.id, listOf(HighScoreEntry("TEST", 420)))
+        val selected = mutableListOf<GameVariant?>()
+        val installed = setOf(GameVariant.WBD2, GameVariant.WBD3)
+        val hub = TrilogyHub(context, installed, GameVariant.WBD3.id, scores, null) { selected.add(it) }
+        hub.layoutForTest()
+
+        fun find(text: String, flags: Int): View {
+            val matches = arrayListOf<View>()
+            hub.findViewsWithText(matches, text, flags)
+            return matches.single()
+        }
+
+        find(context.getString(R.string.best_score, 420), View.FIND_VIEWS_WITH_TEXT)
+        find(context.getString(R.string.last_played), View.FIND_VIEWS_WITH_TEXT)
+        for (game in GameVariant.values()) {
+            val action = if (game in installed) R.string.play else R.string.import_game
+            val label = context.getString(action) + " " + game.displayName
+            val button = find(label, View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
+            assertTrue("Missing click handler for $label", button.performClick())
+        }
+        assertEquals(listOf(GameVariant.WBD2, GameVariant.WBD3, null), selected)
+    }
+}

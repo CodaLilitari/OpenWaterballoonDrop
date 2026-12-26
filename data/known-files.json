@@ -78,5 +78,18 @@
       "flashpoint_id": "bfbd81bb-1b4b-4c65-baa7-5eaeca2f3a54",
       "original_url": "http://chat.kongregate.com/gamez/0005/6568/live/WBDHS.swf"
     }
+  ],
+  "research_candidates": [
+    {
+      "title": "The 3D Joe Game",
+      "possible_entry": "Waterballoon Drop (first game)",
+      "status": "unconfirmed, identification only",
+      "filename": "3DJROOF.dcr",
+      "embed_width": 384,
+      "embed_height": 264,
+      "sha1_base32_wayback": "LFJEJTNPVLNWTVD7ECOLLEMV5BY5OFMG",
+      "embed_source": "https://web.archive.org/web/19970213062139id_/http://www.3djoe.com/3DJGame.html",
+      "index_source": "https://web.archive.org/cdx/search/cdx?url=www.3djoe.com/3DJROOF.dcr&output=json&fl=timestamp,original,mimetype,statuscode,digest,length"
+    }
   ]
 }

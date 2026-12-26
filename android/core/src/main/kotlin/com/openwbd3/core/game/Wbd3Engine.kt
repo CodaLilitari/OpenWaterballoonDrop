@@ -250,7 +250,8 @@ class Wbd3Engine(
     private var roundEnding: Boolean = false
     private var roundEndTick: Int = 0
     private var levelTimeLimitSec: Int = 60
-    private var secondsStartTicks: Int = 0
+    private var levelStartTick: Int = 0
+    private var scoreAtLevelStart: Int = 0
     private var lastSpawnCheckTick: Int = 0
     private var waveCursor: Int = 0
     private var generatedUniqueOnce: Boolean = false
@@ -449,28 +450,23 @@ class Wbd3Engine(
     fun isBonusRound(): Boolean = gameVariant == GameVariant.WBD4 && (currentLevelIndex + 1) == 6
 
     fun setHighScores(entries: List<HighScoreEntry>) {
+        val ranked = entries.sortedByDescending { it.score }.take(HIGH_SCORE_COUNT)
         highScores.clear()
-        highScores.addAll(entries.sortedByDescending { it.score }.take(10))
+        highScores.addAll(ranked)
     }
 
     fun qualifiesForHighScore(score: Int = totalScore): Boolean {
         if (score <= 0) return false
-        return highScores.size < 10 || score > (highScores.lastOrNull()?.score ?: 0)
+        return highScores.size < HIGH_SCORE_COUNT || score > (highScores.lastOrNull()?.score ?: 0)
     }
 
     fun recordHighScore(name: String): List<HighScoreEntry> {
         val clean = name.trim().ifEmpty { "PLAYER" }.take(16)
-        highScores.add(HighScoreEntry(clean, totalScore))
-        val sorted = highScores.sortedByDescending { it.score }.take(10)
-        highScores.clear()
-        highScores.addAll(sorted)
+        setHighScores(highScores + HighScoreEntry(clean, totalScore))
         return highScores.toList()
     }
 
     fun startNewGame() {
-        totalScore = 0
-        currentLevelIndex = 0
-        missedBonusMessage = ""
         startLevel(0)
     }
 
@@ -479,8 +475,13 @@ class Wbd3Engine(
             enterGameOver()
             return
         }
-        currentLevelIndex = levelIndex
         val lv = levels[levelIndex]
+        // A retry from either play or tally replays this level, not its points.
+        if (levelIndex == 0) scoreAtLevelStart = 0
+        else if (levelIndex != currentLevelIndex) scoreAtLevelStart = totalScore
+        totalScore = scoreAtLevelStart
+        currentLevelIndex = levelIndex
+        missedBonusMessage = ""
         screen = GameScreen.PLAYING
         roundActive = true
         roundEnding = false
@@ -489,8 +490,8 @@ class Wbd3Engine(
         hitsThisRound = 0
         levelTimeLimitSec = lv.timeLimitSec
         timerSec = lv.timeLimitSec
-        secondsStartTicks = (ticks / 60) + levelTimeLimitSec
-        lastSpawnCheckTick = 0
+        levelStartTick = ticks
+        lastSpawnCheckTick = ticks
         waveCursor = 0
         generatedUniqueOnce = false
         currentProjectileType = lv.projectileType
@@ -507,6 +508,7 @@ class Wbd3Engine(
         projectiles.fill(null)
         targets.fill(null)
         scorePopups.clear()
+        pendingSounds.clear()
         planeState = PlaneState.INACTIVE
         appleActive = false
         fartActive = false
@@ -549,11 +551,6 @@ class Wbd3Engine(
     }
 
     private fun advanceFromTally() {
-        if (gameVariant == GameVariant.WBD4 && currentLevelIndex == 4 && totalScore <= WBD4_BONUS_THRESHOLD) {
-            missedBonusMessage = "You did not make it to the Bonus Round.  You must score at least 5,000 points."
-            enterGameOver()
-            return
-        }
         if (currentLevelIndex + 1 < levels.size) {
             startLevel(currentLevelIndex + 1)
         } else {
@@ -638,7 +635,7 @@ class Wbd3Engine(
     }
 
     private fun stepPlaying(input: InputState) {
-        val remaining = secondsStartTicks - (ticks / 60)
+        val remaining = levelTimeLimitSec - (ticks - levelStartTick) / 60
         if (remaining < timerSec) {
             timerSec = remaining.coerceAtLeast(0)
         } else if (ticks - lastSpawnCheckTick > SPAWN_CHECK_TICK_INTERVAL) {
@@ -666,7 +663,7 @@ class Wbd3Engine(
             roundActive = false
             roundEnding = false
             if (gameVariant == GameVariant.WBD4 && currentLevelIndex == 4 && totalScore <= WBD4_BONUS_THRESHOLD) {
-                missedBonusMessage = "You did not make it to the Bonus Round.  You must score at least 5,000 points."
+                missedBonusMessage = "Score more than 5,000 points to reach the Bonus Round."
                 screen = GameScreen.GAME_OVER
             } else {
                 screen = GameScreen.TALLY
@@ -786,8 +783,8 @@ class Wbd3Engine(
             val wantRight: Boolean
             if (dragX != null && !allowDuck) {
                 val delta = dragX - bomberH
-                wantLeft = delta < -6
-                wantRight = delta > 6
+                wantLeft = delta < 0
+                wantRight = delta > 0
             } else {
                 wantLeft = input.left && !input.right
                 wantRight = input.right && !input.left
@@ -901,13 +898,17 @@ class Wbd3Engine(
         val speedMult = if (input.shift) 2 else 1
         val step = bomberVelH * speedMult
         val dragX = input.dragTargetH
-        bomberH = if (dragX != null && !(supportsDuck && input.duck) &&
+        if (dragX != null && !(supportsDuck && input.duck) &&
             bomberState != BomberState.DYING && bomberState != BomberState.ALIENATED &&
-            abs(dragX - bomberH) < abs(step)
+            abs(dragX - bomberH) <= abs(step)
         ) {
-            dragX.coerceIn(BOMBER_LEFT_H, bomberRightLimitH)
+            // Stop at the pointer so releasing it doesn't trigger keyboard coast.
+            bomberH = dragX
+            bomberVelH = 0
+            bomberState = BomberState.IDLE
+            bomberMember = memCenterBomber
         } else {
-            bomberH + step
+            bomberH += step
         }
 
         if (bomberH < BOMBER_LEFT_H) {
@@ -1975,7 +1976,7 @@ class Wbd3Engine(
         if (highScores.isEmpty()) {
             texts.add(RenderText("No local scores yet!", cx, topY + 42, stageWidth - 80, rowColor, 10f, centered = true))
         } else {
-            highScores.take(8).forEachIndexed { idx, entry ->
+            highScores.take(HIGH_SCORE_COUNT).forEachIndexed { idx, entry ->
                 val y = topY + 16 + idx * 12
                 texts.add(RenderText("${idx + 1}. ${entry.name}", cx - 95, y, 130, rowColor, 10f, bold = idx == 0))
                 texts.add(RenderText("${entry.score}", cx + 48, y, 60, scoreColor, 10f, bold = idx == 0))
@@ -2115,6 +2116,7 @@ class Wbd3Engine(
     )
 
     companion object {
+        private const val HIGH_SCORE_COUNT = 10
         const val TICKS_PER_FRAME = 4
         const val AMMO_START_COUNT = 35
         const val MAX_PROJECTILES = 10

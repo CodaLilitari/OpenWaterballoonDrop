@@ -12,6 +12,7 @@ Zero external dependencies (Python 3.10+ stdlib only).
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -831,6 +832,24 @@ def parse_main_activity_db(raw_text: str) -> Tuple[Dict[int, ActivityDef], List[
     return activities, levels
 
 
+def identify(data: bytes) -> dict:
+    """Compare fingerprints without parsing or executing a Director movie."""
+    sha256 = hashlib.sha256(data).hexdigest()
+    # CDX records use base32 SHA-1. This is a historical index key only.
+    digest = base64.b32encode(hashlib.sha1(data, usedforsecurity=False).digest()).decode("ascii")
+    known = KNOWN_HASHES.get(sha256)
+    catalog = Path(__file__).resolve().parents[1] / "data" / "known-files.json"
+    candidates = json.loads(catalog.read_text(encoding="utf-8"))["research_candidates"]
+    candidate = next((c for c in candidates if c["sha1_base32_wayback"] == digest), None)
+    return {
+        "size_bytes": len(data),
+        "sha256": sha256,
+        "sha1_base32_wayback": digest,
+        "verified_game": known[0] if known and known[1] == len(data) else None,
+        "research_candidate": candidate,
+    }
+
+
 def cmd_inspect(dcr_path: str) -> int:
     arc = DcrArchive.from_file(dcr_path)
     activities, levels = arc.parse_activity_db()
@@ -906,7 +925,7 @@ def cmd_verify(dcr_path: str) -> int:
         errors.append(f"Expected {expected_levels} levels for {game}, got {len(levels)}")
 
     print(
-        f"Verified {game.upper()} ({dcr_path}): bitmaps={bm_ok}, rte2={rt_ok}, "
+        f"Checked {game.upper()} ({dcr_path}): bitmaps={bm_ok}, rte2={rt_ok}, "
         f"xmed_texts={len(arc.xmed_texts)}, gifs={len(arc.embedded_gifs)}, "
         f"mp3_sounds={mp3_ok}, activities={len(activities)}, levels={len(levels)}"
     )
@@ -962,6 +981,8 @@ def cmd_extract(dcr_path: str, out_dir: str, render_frames: bool = False) -> int
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="OpenWaterballoonDrop Director 6/7 (.dcr) tool")
     sub = parser.add_subparsers(dest="cmd", required=True)
+    p_id = sub.add_parser("identify", help="Match local file fingerprints, including historical candidates")
+    p_id.add_argument("dcr")
     p_ins = sub.add_parser("inspect", help="Print JSON summary of a WBD2/3/4 .dcr file")
     p_ins.add_argument("dcr")
     p_ver = sub.add_parser("verify", help="Verify hash and decode every bitmap, text, and MP3 sound")
@@ -972,6 +993,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_ext.add_argument("--render-frames", action="store_true", help="Also composite key stage screens to PNG")
 
     args = parser.parse_args(argv)
+    if args.cmd == "identify":
+        print(json.dumps(identify(Path(args.dcr).read_bytes()), indent=2))
+        return 0
     if args.cmd == "inspect":
         return cmd_inspect(args.dcr)
     if args.cmd == "verify":

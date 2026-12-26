@@ -1,7 +1,14 @@
 <resources>
     <string name="app_name">OpenWaterballoonDrop</string>
-    <string name="setup_title">OpenWaterballoonDrop Trilogy (v0.2.1)</string>
-    <string name="setup_subtitle">Pick a game below or import wbd2.dcr, waterballoon3.dcr, or wbd4.dcr</string>
-    <string name="select_dcr">Import any .dcr file (auto-detects WBD 2 / 3 / 4)</string>
-    <string name="expected_hash">Tap GAMES in the top-left corner at any time to return here and switch games.</string>
+    <string name="setup_subtitle">Choose a rooftop and import your own .dcr file to play offline.</string>
+    <string name="setup_help">Use GAMES during play to switch titles. Scores stay on this device.</string>
+    <string name="select_dcr">Import a .dcr file</string>
+    <string name="play">Play</string>
+    <string name="import_game">Import</string>
+    <string name="last_played">Last played</string>
+    <string name="ready">Ready</string>
+    <string name="file_needed">File needed</string>
+    <string name="best_score">Best %1$,d</string>
+    <string name="drop_number">Drop %1$s</string>
+    <string name="loading">Opening game…</string>
 </resources>

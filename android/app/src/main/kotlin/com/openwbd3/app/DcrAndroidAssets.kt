@@ -23,7 +23,7 @@ class DcrAndroidAssets(
     private val embeddedGifBitmaps = HashMap<Int, Bitmap>()
 
     private val soundPool: SoundPool = SoundPool.Builder()
-        .setMaxStreams(6)
+        .setMaxStreams(MAX_STREAMS)
         .setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_GAME)
@@ -35,11 +35,20 @@ class DcrAndroidAssets(
     private val soundIdMap = HashMap<SoundId, Int>()
     private val sfxCacheDir = File(context.cacheDir, "wbd_sfx_${archive.sha256.take(12)}")
 
-    @Volatile
+    private val streams = ArrayDeque<Int>()
     var muted: Boolean = false
+        set(value) {
+            field = value
+            if (value) stopSounds()
+        }
 
     init {
-        preloadSounds()
+        try {
+            preloadSounds()
+        } catch (e: Exception) {
+            soundPool.release()
+            throw e
+        }
     }
 
     private fun preloadSounds() {
@@ -91,18 +100,27 @@ class DcrAndroidAssets(
     fun playSound(soundId: SoundId) {
         if (muted) return
         val spId = soundIdMap[soundId] ?: return
-        soundPool.play(spId, 1.0f, 1.0f, 1, 0, 1.0f)
+        // Stop an older, possibly long-running effect before losing its stream ID.
+        if (streams.size == MAX_STREAMS) soundPool.stop(streams.removeFirst())
+        val stream = soundPool.play(spId, 1.0f, 1.0f, 1, 0, 1.0f)
+        if (stream != 0) streams.addLast(stream)
+    }
+
+    fun stopSounds() {
+        streams.forEach { soundPool.stop(it) }
+        streams.clear()
     }
 
     fun release() {
         soundPool.release()
-        opaqueBitmaps.values.forEach { it.recycle() }
-        transparentBitmaps.values.forEach { it.recycle() }
-        richTextBitmaps.values.forEach { it.recycle() }
-        embeddedGifBitmaps.values.forEach { it.recycle() }
+        // A hardware display list can still hold these bitmaps after the view detaches.
         opaqueBitmaps.clear()
         transparentBitmaps.clear()
         richTextBitmaps.clear()
         embeddedGifBitmaps.clear()
+    }
+
+    private companion object {
+        const val MAX_STREAMS = 6
     }
 }
