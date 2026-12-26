@@ -4,20 +4,50 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
 
 jobs:
-  python-tests:
+  verify:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Run Python clean-room DCR parser tests
-        run: python3 -m unittest discover -s tests -v
+      - run: python3 -m unittest discover -s tests -v
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Test controls in an isolated display and build both targets
+        working-directory: android
+        run: |
+          WBD_XVFB_TEST=1 xvfb-run -a -s "-screen 0 1280x900x24" ./gradlew \
+            :core:test :desktop:test :desktop:distZip :app:testDebugUnitTest \
+            :app:testPreviewUnitTest :app:lintDebug :app:lintPreview \
+            :app:assembleDebug :app:assemblePreview --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-java
+          path: android/desktop/build/distributions/OpenWaterballoonDrop-desktop.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenWaterballoonDrop3-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenWaterballoonDrop3-preview-apk
+          path: android/app/build/outputs/apk/preview/app-preview.apk
+          if-no-files-found: error
 
-  android-build-and-test:
-    runs-on: ubuntu-latest
+  windows:
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -25,14 +55,14 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
-      - name: Run Kotlin core unit tests
-        working-directory: android
-        run: ./gradlew :core:test --stacktrace
-      - name: Build Android debug APK
-        working-directory: android
-        run: ./gradlew :app:assembleDebug --stacktrace
-      - name: Upload debug APK
-        uses: actions/upload-artifact@v4
+      - name: Test and package Windows with a private runtime
+        shell: pwsh
+        run: |
+          .\android\gradlew.bat -p android -PdesktopOnly :desktop:test :desktop:installDist
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\tools\package-windows.ps1 -Distribution android\desktop\build\install\OpenWaterballoonDrop -OutputDirectory "$env:RUNNER_TEMP\portable"
+      - uses: actions/upload-artifact@v4
         with:
-          name: OpenWaterballoonDrop3-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: desktop-windows
+          path: ${{ runner.temp }}/portable/OpenWaterballoonDrop-Windows.zip
+          if-no-files-found: error

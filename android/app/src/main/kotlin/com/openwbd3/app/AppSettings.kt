@@ -27,7 +27,7 @@ class AppSettings(context: Context) {
         get() = prefs.getInt(KEY_BTN_OPACITY, 1).coerceIn(0, 2)
         set(v) = prefs.edit().putInt(KEY_BTN_OPACITY, v.coerceIn(0, 2)).apply()
 
-    /** Last active game variant id ("wbd2", "wbd3", or "wbd4"). */
+    /** Last active game variant id ("wbd1" through "wbd4"). */
     var lastGameId: String?
         get() = prefs.getString(KEY_LAST_GAME_ID, null)
         set(v) = prefs.edit().putString(KEY_LAST_GAME_ID, v).apply()

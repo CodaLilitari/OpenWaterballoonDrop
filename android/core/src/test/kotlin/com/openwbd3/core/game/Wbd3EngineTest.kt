@@ -3,18 +3,207 @@ package com.openwbd3.core.game
 import com.openwbd3.core.dcr.DcrArchive
 import com.openwbd3.core.dcr.GameVariant
 import com.openwbd3.core.dcr.SyntheticDcrBuilder
+import com.openwbd3.core.dcr.retailArchive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
 import kotlin.random.Random
 
 class Wbd3EngineTest {
-    private fun makeEngine(seed: Int = 42): Wbd3Engine {
-        val arc = DcrArchive(SyntheticDcrBuilder.build(includeGameplaySprites = true))
-        return Wbd3Engine(arc, rng = Random(seed))
+    private fun makeEngine(variant: GameVariant = GameVariant.WBD3, levelCount: Int = 1): Wbd3Engine {
+        val arc = DcrArchive(SyntheticDcrBuilder.build(true, levelCount, variant))
+        return Wbd3Engine(arc, rng = Random(42))
+    }
+
+    @Test
+    fun eachAttemptGetsItsFullTimerRegardlessOfMenuTime() {
+        val engine = makeEngine()
+        repeat(14) { engine.stepFrame(InputState()) }
+        engine.startNewGame()
+        repeat(14) { engine.stepFrame(InputState()) }
+        assertEquals(60, engine.timerSec)
+        engine.stepFrame(InputState())
+        assertEquals(59, engine.timerSec)
+        engine.startLevel(0)
+        repeat(60 * 15 - 1) { engine.stepFrame(InputState()) }
+        assertEquals(1, engine.timerSec)
+        assertNull(engine.roundReason)
+        engine.stepFrame(InputState())
+        assertEquals(RoundEndReason.TIME, engine.roundReason)
+    }
+
+    @Test
+    fun restartingDiscardsOnlyTheCurrentAttemptsPoints() {
+        val engine = makeEngine(levelCount = 2)
+        fun scoreHit() {
+            repeat(20) { engine.stepFrame(InputState(dragTargetH = 87)) }
+            assertTrue(engine.spawnTarget("WINDOWGUY", 2))
+            assertTrue(engine.dropProjectile())
+            repeat(15) { engine.stepFrame(InputState()) }
+        }
+        engine.startNewGame()
+        scoreHit()
+        assertEquals(50, engine.totalScore)
+        engine.startLevel(1)
+        scoreHit()
+        assertEquals(100, engine.totalScore)
+        engine.startLevel(1)
+        assertEquals(50, engine.totalScore)
+        assertEquals(Wbd3Engine.AMMO_START_COUNT, engine.ammo)
+        assertEquals(0, engine.hitsThisRound)
+        scoreHit()
+        repeat(70) { engine.stepFrame(InputState(right = true, shift = true)) }
+        assertEquals(GameScreen.TALLY, engine.screen)
+        assertEquals(100, engine.totalScore)
+        engine.startLevel(1)
+        assertEquals(50, engine.totalScore)
+        engine.startNewGame()
+        assertEquals(0, engine.totalScore)
+    }
+
+    @Test
+    fun dragAllowsFineAdjustmentAndStopsOnRelease() {
+        val engine = makeEngine()
+        engine.startNewGame()
+        val near = engine.bomberH - 2
+        engine.stepFrame(InputState(dragTargetH = near))
+        assertEquals(near, engine.bomberH)
+        val far = near + 24
+        repeat(3) { engine.stepFrame(InputState(dragTargetH = far)) }
+        assertEquals(far, engine.bomberH)
+        repeat(3) { engine.stepFrame(InputState()) }
+        assertEquals(far, engine.bomberH)
+    }
+
+    @Test
+    fun dragAndDuckRespectEachGamesRoof() {
+        for (game in GameVariant.entries) {
+            val engine = makeEngine(game)
+            assertEquals(game, engine.gameVariant)
+            engine.startNewGame()
+            engine.stepFrame(InputState(duck = true))
+            assertEquals(game != GameVariant.WBD4, engine.dropProjectile())
+            repeat(40) { engine.stepFrame(InputState(dragTargetH = engine.stageWidth - 1)) }
+            when (game) {
+                GameVariant.WBD1, GameVariant.WBD2 -> {
+                    assertFalse(engine.supportsDuck)
+                    assertEquals(332, engine.bomberH)
+                    assertNull(engine.roundReason)
+                }
+                GameVariant.WBD3, GameVariant.WBD4 -> {
+                    assertTrue(engine.supportsDuck)
+                    assertEquals(RoundEndReason.INJURED, engine.roundReason)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun firstGameBrakesWithoutDuckingAndResetsEarnedPointsOnRetry() {
+        val engine = makeEngine(GameVariant.WBD1)
+        assertTrue(engine.handleStageTap(30, 20))
+        assertEquals(GameScreen.PLAYING, engine.screen)
+        repeat(4) { engine.stepFrame(InputState(right = true)) }
+        val x = engine.bomberH
+        repeat(4) { engine.stepFrame(InputState(right = true, duck = true)) }
+        engine.stepFrame(InputState(duck = true, dragTargetH = 33))
+        engine.stepFrame(InputState())
+        assertEquals(x, engine.bomberH)
+        assertFalse(engine.supportsDuck)
+        assertTrue(engine.spawnTarget("PACGUY", 2))
+        val base = engine.archive.memberNumberByName("PACGUY1")!!
+        val targetX = engine.buildRenderFrame().sprites.first { it.memberNum == base }.locH
+        repeat(36) { engine.stepFrame(InputState(dragTargetH = targetX)) }
+        assertTrue(engine.dropProjectile())
+        val sounds = (1..24).flatMap { engine.stepFrame(InputState()).soundsToPlay }
+        assertTrue(SoundId.HEY_CUT_THAT_OUT in sounds)
+        assertEquals(50, engine.totalScore)
+        engine.startLevel(0)
+        assertEquals(0, engine.totalScore)
+        assertEquals(Wbd3Engine.AMMO_START_COUNT, engine.ammo)
+        repeat(14) { engine.stepFrame(InputState()) }
+        assertEquals(60, engine.timerSec)
+    }
+
+    @Test
+    fun eachGameReachesScoresAndCanStartAfresh() {
+        for (game in GameVariant.entries) {
+            val regularLevels = if (game == GameVariant.WBD3) 10 else 5
+            val engine = makeEngine(game, if (game == GameVariant.WBD4) 6 else regularLevels)
+            val expectedVersion = when (game) {
+                GameVariant.WBD1 -> 1217
+                GameVariant.WBD3 -> 1223
+                GameVariant.WBD2, GameVariant.WBD4 -> 1406
+            }
+            assertEquals(expectedVersion, engine.archive.dirVersion)
+            assertEquals(expectedVersion == 1406, engine.archive.littleEndian)
+            if (game == GameVariant.WBD3) engine.pressPrimaryAction()
+            engine.pressPrimaryAction()
+            repeat(regularLevels) { index ->
+                assertEquals(GameScreen.PLAYING, engine.screen)
+                assertEquals(index, engine.currentLevelIndex)
+                assertEquals(60, engine.timerSec)
+                repeat(60 * 15 + 46) { engine.stepFrame(InputState()) }
+                assertEquals(RoundEndReason.TIME, engine.roundReason)
+                if (game != GameVariant.WBD4 || index != 4) {
+                    assertEquals(GameScreen.TALLY, engine.screen)
+                    assertTrue(engine.handleStageTap(265, 191))
+                }
+            }
+            assertEquals(GameScreen.GAME_OVER, engine.screen)
+            engine.pressPrimaryAction()
+            assertEquals(GameScreen.HIGH_SCORES, engine.screen)
+            engine.pressPrimaryAction()
+            assertEquals(GameScreen.START, engine.screen)
+            engine.pressPrimaryAction()
+            assertEquals(GameScreen.PLAYING, engine.screen)
+            assertEquals(0, engine.currentLevelIndex)
+            assertEquals(Wbd3Engine.AMMO_START_COUNT, engine.ammo)
+        }
+    }
+
+    @Test
+    fun wbd4BonusRequiresMoreThanFiveThousandPoints() {
+        // Two sets of 20 hits at 125 points put us exactly on the boundary.
+        for (extraHit in listOf(false, true)) {
+            val engine = makeEngine(GameVariant.WBD4, levelCount = 6)
+            for (level in 3..4) {
+                engine.startLevel(level)
+                repeat(8) { engine.stepFrame(InputState(dragTargetH = 143)) }
+                repeat(if (extraHit && level == 4) 21 else 20) {
+                    assertTrue(engine.spawnTarget("WINDOWGUY", 5))
+                    assertTrue(engine.dropProjectile())
+                    repeat(28) { engine.stepFrame(InputState()) }
+                }
+            }
+            assertEquals(if (extraHit) 5125 else 5000, engine.totalScore)
+            repeat(70) { engine.stepFrame(InputState(right = true, shift = true)) }
+            if (!extraHit) {
+                assertEquals(GameScreen.GAME_OVER, engine.screen)
+                assertTrue(engine.missedBonusMessage.contains("more than 5,000"))
+            } else {
+                assertEquals(GameScreen.TALLY, engine.screen)
+                engine.pressPrimaryAction()
+                assertTrue(engine.isBonusRound())
+            }
+        }
+    }
+
+    @Test
+    fun topTenShowsEveryQualifyingRank() {
+        val engine = makeEngine()
+        engine.setHighScores((1..11).map { HighScoreEntry("Player$it", it) })
+        assertFalse(engine.qualifiesForHighScore(2))
+        assertTrue(engine.qualifiesForHighScore(3))
+        engine.openHighScores()
+        val frame = engine.buildRenderFrame()
+        val rows = frame.texts.filter { ". Player" in it.text }
+        assertEquals(10, rows.size)
+        assertEquals("1. Player11", rows.first().text)
+        assertEquals("10. Player2", rows.last().text)
+        assertTrue(rows.last().y < frame.activeButtons.single().top)
     }
 
     @Test
@@ -114,10 +303,7 @@ class Wbd3EngineTest {
 
     @Test
     fun simulatesRealRetailWbd1EndToEndIfPresent() {
-        val path = System.getenv("WBD1_DCR") ?: return
-        val file = File(path)
-        if (!file.exists()) return
-        val arc = DcrArchive(file.readBytes())
+        val arc = retailArchive(GameVariant.WBD1)
         val engine = Wbd3Engine(arc, rng = Random(3))
         assertEquals(GameVariant.WBD1, engine.gameVariant)
         assertEquals(5, engine.levels.size)
@@ -156,10 +342,7 @@ class Wbd3EngineTest {
 
     @Test
     fun simulatesRealRetailDcrEndToEndIfPresent() {
-        val path = System.getenv("WBD3_DCR") ?: return
-        val file = File(path)
-        if (!file.exists()) return
-        val arc = DcrArchive(file.readBytes())
+        val arc = retailArchive(GameVariant.WBD3)
         val engine = Wbd3Engine(arc, rng = Random(7))
         assertEquals(10, engine.levels.size)
         assertEquals(GameScreen.SPLASH, engine.screen)
@@ -198,10 +381,7 @@ class Wbd3EngineTest {
 
     @Test
     fun simulatesRealRetailWbd2EndToEndIfPresent() {
-        val path = System.getenv("WBD2_DCR") ?: return
-        val file = File(path)
-        if (!file.exists()) return
-        val arc = DcrArchive(file.readBytes())
+        val arc = retailArchive(GameVariant.WBD2)
         val engine = Wbd3Engine(arc, rng = Random(11))
         assertEquals(GameVariant.WBD2, engine.gameVariant)
         assertEquals(5, engine.levels.size)
@@ -235,10 +415,7 @@ class Wbd3EngineTest {
 
     @Test
     fun simulatesRealRetailWbd4EndToEndIfPresent() {
-        val path = System.getenv("WBD4_DCR") ?: return
-        val file = File(path)
-        if (!file.exists()) return
-        val arc = DcrArchive(file.readBytes())
+        val arc = retailArchive(GameVariant.WBD4)
         val engine = Wbd3Engine(arc, rng = Random(19))
         assertEquals(GameVariant.WBD4, engine.gameVariant)
         assertEquals(6, engine.levels.size)

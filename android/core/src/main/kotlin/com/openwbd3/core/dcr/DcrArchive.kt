@@ -15,7 +15,7 @@ enum class GameVariant(val id: String, val displayName: String, val defaultFilen
 }
 
 data class ExtractedSound(
-    val format: String, // "mp3" or "wav"
+    val format: String, // "mp3", "wav" or "bin" for unsupported data
     val bytes: ByteArray,
 )
 
@@ -83,10 +83,10 @@ data class DecodedImage(
 )
 
 /**
- * Clean-room Macromedia Director 6 & 7 Afterburner (.dcr) archive parser.
- * Supports big-endian RIFX/FGDM (Director 6) and little-endian XFIR/MDGF (Director 7),
+ * Clean-room Macromedia Director 5, 6 and 7 Afterburner (.dcr) archive parser.
+ * Supports big-endian RIFX/FGDM (Director 5 and 6) and little-endian XFIR/MDGF (Director 7),
  * multi-cast libraries (MCsL), 1/8/16/32-bit BITD sprites, RTE2 text masks,
- * Director 7 XMED styled text + embedded GIF89a splashes, and SWA/MP3 audio streams.
+ * Director 7 XMED styled text + embedded GIF89a splashes, Macintosh PCM and SWA/MP3 audio.
  */
 class DcrArchive(private val data: ByteArray) {
     val size: Int = data.size

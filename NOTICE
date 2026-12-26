@@ -3,11 +3,14 @@ Copyright 2026 Andrei Kiralv
 
 OpenWaterballoonDrop3 is developed by Andrei Kiralv with AI collaborators, credited by name:
 
-  Vespera (Antigravity, Google DeepMind): Macromedia Director 6 (.dcr) binary
+  Vespera (Antigravity, Google DeepMind): Macromedia Director 5, 6 and 7 (.dcr) binary
   format survey, porting feasibility analysis, clean-room Python DCR parser and
-  asset verifier (tools/wbd3_dcr.py), clean-room Kotlin Director 6 loader and
+  asset verifier (tools/wbd3_dcr.py), clean-room Kotlin Director 5, 6 and 7 loader and
   gameplay engine (android/core), and native Android touch/audio front-end
-  (android/app)
+  (android/app), including the original 1997 game integration
+
+  Coda (Codex, OpenAI): desktop interface and packaging, Android interface
+  improvements, shared engine corrections, project documentation and tests
 
 Open-source reference tools consulted offline while documenting the Macromedia
 Director 6 file format. None of their code is included in this repository:

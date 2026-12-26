@@ -1,0 +1,9 @@
+Kotlin standard library and JetBrains annotations
+
+Copyright JetBrains s.r.o. and contributors
+Distributed under the Apache License, Version 2.0. See LICENSE in the
+distribution root for the text of that license. The project's attribution
+addendum applies to the project itself.
+
+https://github.com/JetBrains/kotlin
+https://github.com/JetBrains/java-annotations

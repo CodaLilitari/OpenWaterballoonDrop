@@ -10,8 +10,8 @@ import com.openwbd3.core.game.SoundId
 import java.io.File
 
 /**
- * Decodes and caches Android Bitmaps, embedded GIF89a splashes, and SoundPool MP3
- * clips on demand directly from a user-provided WBD2 / WBD3 / WBD4 .dcr archive.
+ * Decodes images on demand and preloads SoundPool effects (PCM WAV or MP3)
+ * from the player's own Director movie.
  */
 class DcrAndroidAssets(
     context: Context,
@@ -23,7 +23,7 @@ class DcrAndroidAssets(
     private val embeddedGifBitmaps = HashMap<Int, Bitmap>()
 
     private val soundPool: SoundPool = SoundPool.Builder()
-        .setMaxStreams(6)
+        .setMaxStreams(MAX_STREAMS)
         .setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_GAME)
@@ -35,28 +35,36 @@ class DcrAndroidAssets(
     private val soundIdMap = HashMap<SoundId, Int>()
     private val sfxCacheDir = File(context.cacheDir, "wbd_sfx_${archive.sha256.take(12)}")
 
-    @Volatile
+    private val streams = ArrayDeque<Int>()
     var muted: Boolean = false
+        set(value) {
+            field = value
+            if (value) stopSounds()
+        }
 
     init {
-        preloadSounds()
+        try {
+            preloadSounds()
+        } catch (e: Exception) {
+            soundPool.release()
+            throw e
+        }
     }
 
     private fun preloadSounds() {
         sfxCacheDir.mkdirs()
-        for (sid in SoundId.values()) {
+        val loaded = mutableMapOf<Int, Int>()
+        for (sid in SoundId.entries) {
             val skey = archive.soundKeyByName(sid.castName) ?: continue
             if (!archive.sounds.containsKey(skey)) continue
-            val extracted = archive.extractSoundAudio(skey)
-            if (extracted.bytes.isEmpty()) continue
-            val sndFile = File(sfxCacheDir, "snd_$skey.${extracted.format}")
-            if (!sndFile.exists() || sndFile.length() == 0L) {
-                sndFile.writeBytes(extracted.bytes)
+            val spId = loaded.getOrPut(skey) {
+                val extracted = archive.extractSoundAudio(skey)
+                if (extracted.bytes.isEmpty() || extracted.format !in listOf("mp3", "wav")) return@getOrPut 0
+                val sndFile = File(sfxCacheDir, "snd_$skey.${extracted.format}")
+                if (sndFile.length() != extracted.bytes.size.toLong()) sndFile.writeBytes(extracted.bytes)
+                soundPool.load(sndFile.absolutePath, 1)
             }
-            if (sndFile.exists() && sndFile.length() > 0L) {
-                val spId = soundPool.load(sndFile.absolutePath, 1)
-                if (spId != 0) soundIdMap[sid] = spId
-            }
+            if (spId != 0) soundIdMap[sid] = spId
         }
     }
 
@@ -90,18 +98,27 @@ class DcrAndroidAssets(
     fun playSound(soundId: SoundId) {
         if (muted) return
         val spId = soundIdMap[soundId] ?: return
-        soundPool.play(spId, 1.0f, 1.0f, 1, 0, 1.0f)
+        // Stop an older, possibly long-running effect before losing its stream ID.
+        if (streams.size == MAX_STREAMS) soundPool.stop(streams.removeFirst())
+        val stream = soundPool.play(spId, 1.0f, 1.0f, 1, 0, 1.0f)
+        if (stream != 0) streams.addLast(stream)
+    }
+
+    fun stopSounds() {
+        streams.forEach { soundPool.stop(it) }
+        streams.clear()
     }
 
     fun release() {
         soundPool.release()
-        opaqueBitmaps.values.forEach { it.recycle() }
-        transparentBitmaps.values.forEach { it.recycle() }
-        richTextBitmaps.values.forEach { it.recycle() }
-        embeddedGifBitmaps.values.forEach { it.recycle() }
+        // A hardware display list can still hold these bitmaps after the view detaches.
         opaqueBitmaps.clear()
         transparentBitmaps.clear()
         richTextBitmaps.clear()
         embeddedGifBitmaps.clear()
+    }
+
+    private companion object {
+        const val MAX_STREAMS = 6
     }
 }

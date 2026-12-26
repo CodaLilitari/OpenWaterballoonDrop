@@ -1,6 +1,6 @@
 # Clean-Room Gameplay Mechanics Specification
 
-Derived directly from binary inspection of `waterballoon3.dcr` (`Main Activity DB`, `DRCF`, `VWSC`, and Lingo behavior structure).
+Sections 1–6 describe Drop 3 based on `waterballoon3.dcr` and its `Main Activity DB`, `DRCF`, `VWSC` and Lingo behavior structure. Sections 7–9 cover the differences in Drops 1, 2 and 4. Both front ends use the shared Kotlin engine.
 
 ## 1. Timing & Stage
 
@@ -105,7 +105,8 @@ Every `600` ticks (`10s`), randomly spawns `Truck1` or `Truck2` at `(481, 215)` 
 - **Round ends** when: `timer == 0` (`#time`), `ammo < 1` (`#AMMO`), cop hit / old lady calls cops (`#ARREST`), or plane crash / fall off right roof edge (`#Injured`).
 - After a `180`-tick (`3s`) linger, transitions to **`RoofTally`** showing Level Completed, Hit Percentage (`min(100, int(100 * hits / 35))`), Total Score, Time Limit, reason message, and reason portrait (`OutOfAmmoPic`, `OutOfTimePic`, `ArrestedPic`, `InjuredPic`).
 - Wait: notice in the original `Main Activity DB` + `Mode Manager`, pressing **OK** on `RoofTally` always advances to the next level (`mAdvanceActivity`), even if arrested/injured, until Level 10's tally advances to **`GameOver`**!
-- **`GameOver`** rates your score against `pUltimateHighScore = 30000` across 17 achievement tiers (`"an embarrassing"` through `"an unreal"`), then saves into the offline Top-10 Android high-score table.
+- **`GameOver`** rates your score against `pUltimateHighScore = 30000` across 17 achievement tiers (`"an embarrassing"` through `"an unreal"`), then offers a place in that game’s local top ten for a qualifying score on Android or desktop.
+- The ports start each attempt with a fresh timer. Retrying from play or tally restores the score recorded at level entry.
 
 ---
 
@@ -121,7 +122,7 @@ Every `600` ticks (`10s`), randomly spawns `Truck1` or `Truck2` at `(481, 215)` 
 - **Bomber Physics:** No ducking (`supportsDuck = false`), no RC Biplane (`#WINDOWPILOT`), and the right rooftop edge clamps safely at `locH = 332` instead of falling off the building.
 - **Target Speed & Awning:** Moving street targets advance at `2 + 2 × difficultyLvl` px/frame (`#PINKWOMAN`, `#GREENMAN`, `#SKATER`, `#CAB`, `#COP`, `#OldLady`, `#BIKEMESSENGER`, `#CLOWN`, `#MOMANDBABY`, `#RedJeep`, `#PACGUY`, `#WINDOWGUY` with base `15` pts). Channel 29 renders the awning foreground overlay above targets.
 
-## 8. Sister Title Differences: Waterballoon Drop 4 (`wbd4.dcr`)
+## 9. Sister Title Differences: Waterballoon Drop 4 (`wbd4.dcr`)
 
 - **Stage & Timing:** Expanded `500 × 330 @ 15 FPS` stage featuring Bill Gates on the Microsoft HQ roof (`locH ∈ [19, 437]`, `locV = 46`, `pGroundV = 290`, awning `rect(248, 185, 324, 282)`), `pUltimateHighScore = 25000`.
 - **Levels & Projectiles:** 6 levels from `Main Activity DB Bonus Round Version` using `#WATER_BALLOON`, `#EGG`, and `#PIE` (`60 / 60 / 60 / 60 / 50 / 50s`).

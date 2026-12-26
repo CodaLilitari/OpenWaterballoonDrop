@@ -1,15 +1,19 @@
 """Clean-room unit tests for tools/wbd3_dcr.py.
 
-Synthetic tests run anywhere with zero copyrighted game files. If WBD3_DCR is
-set in the environment, an additional test verifies the full retail archive.
+Synthetic tests require no game files. WBD1_DCR through WBD4_DCR enable
+additional checks against individual retail archives.
 """
 
 from __future__ import annotations
 
+import base64
+import io
+import json
 import os
 import struct
 import sys
 import unittest
+import wave
 import zlib
 from pathlib import Path
 
@@ -30,9 +34,34 @@ def _encode_varint(val: int) -> bytes:
     return bytes(reversed(parts))
 
 
-def _build_synthetic_dcr() -> bytes:
-    """Build a minimal valid Director 6 RIFX/FGDM archive with CLUT, BITD,
-    RTE2, STXT (Main Activity DB), snd (SWA+MP3), DRCF, and VWLB."""
+def _mac_sound(stereo: bool) -> bytes:
+    channels, bits = (2, 16) if stereo else (1, 8)
+    header = bytearray(78)
+    struct.pack_into(">HHHHHI", header, 0, 2, 0, 1, 0x8051, 0, 14)
+    struct.pack_into(">IIIIIBBI", header, 14, 0, channels, 22050 << 16, 0, 0, 255, 60, 8)
+    struct.pack_into(">H", header, 62, bits)
+    return bytes(header) + bytes(range(8 * channels * (bits // 8)))
+
+
+def _director5_score() -> bytes:
+    def sprite(x, y):
+        return struct.pack(">BBHH4xBBhhHH4x", 1, 36, 1, 2, 22, 33, y, x, 2, 2)
+
+    def delta(offset, data):
+        return struct.pack(">HH", len(data), offset) + data
+
+    def frame(data=b""):
+        return struct.pack(">H", len(data) + 2) + data
+
+    # The second labeled frame changes only x on channel 1, then adds channel 9.
+    stream = (frame() * 9 + frame(delta(48, sprite(14, 39))) + frame() * 16 +
+              frame(delta(62, struct.pack(">h", 123)) + delta(240, sprite(280, 100))))
+    return struct.pack(">IIIHHHH", 20 + len(stream), 20, 27, 7, 24, 50, 0) + stream
+
+
+def _build_synthetic_dcr(version: int = 1223, stereo: bool = False) -> bytes:
+    """Build a minimal Director 5 or 6 RIFX/FGDM archive."""
+    director5 = version == 1217
 
     def make_cast(ctype: int, name: str, spec: bytes) -> bytes:
         # Build Director 5+ info property table with string index 1 = Pascal name
@@ -53,8 +82,8 @@ def _build_synthetic_dcr() -> bytes:
     struct.pack_into(">HHH", clut, 12, 0x0000, 0x0000, 0xFFFF)
 
     # 8-bit 2x2 bitmap (#2): row0=[0, 1], row1=[2, 1], PackBits encoded
-    bm_spec = struct.pack(">Hhhhh", 2, 0, 0, 2, 2) + bytes(8) + struct.pack(">hhHHh", 1, 1, 8, 0, 1)
-    bm_bitd = bytes([1, 0, 1, 1, 2, 1])  # two 2-byte literal runs
+    bm_spec = struct.pack(">Hhhhh", 2, 0, 0, 2, 2) + bytes(8) + struct.pack(">hhHHh", 1, 1, 8, 0, -101 if director5 else 1)
+    bm_bitd = bytes([1, 0, 255, 1, 255, 0] if director5 else [1, 0, 1, 1, 2, 1])  # two 2-byte literal runs
 
     # 16-bit split-plane 2x1 bitmap (#3): pixel0=white(0x7FFF), pixel1=pure red(0x7C00)
     bm16_spec = struct.pack(">Hhhhh", 4, 0, 0, 1, 2) + bytes(8) + struct.pack(">hhHHh", 0, 0, 16, 0, -101)
@@ -80,10 +109,10 @@ def _build_synthetic_dcr() -> bytes:
     # Sound (#6): 40-byte SWA header + fake MP3 sync frame
     swa = bytes(40) + b"\xff\xf3\x40\xc4\x00\x11\x22\x33"
 
-    # DRCF (84 bytes, 384x264 @ 15fps)
-    drcf = bytearray(84)
-    struct.pack_into(">HHhhhh", drcf, 0, 84, 1223, 0, 0, 264, 384)
-    struct.pack_into(">H", drcf, 36, 1223)
+    # VWCF (Director 5) or DRCF (Director 6), 384x264 at 15 fps.
+    drcf = bytearray(80 if director5 else 84)
+    struct.pack_into(">HHhhhh", drcf, 0, len(drcf), version, 0, 0, 264, 384)
+    struct.pack_into(">H", drcf, 36, version)
     struct.pack_into(">H", drcf, 54, 15)
 
     # VWLB
@@ -108,7 +137,7 @@ def _build_synthetic_dcr() -> bytes:
         (101, "KEY*", key, 0),
         (100, "CAS*", cas, 0),
         (102, "VWLB", vwlb, 0),
-        (103, "DRCF", bytes(drcf), 0),
+        (103, "VWCF" if director5 else "DRCF", bytes(drcf), 0),
         (10, "CASt", make_cast(4, "TestPal", b""), 0),
         (11, "CASt", make_cast(1, "Spr8", bm_spec), 0),
         (12, "CASt", make_cast(1, "Spr16", bm16_spec), 0),
@@ -121,8 +150,10 @@ def _build_synthetic_dcr() -> bytes:
         (23, "RTE1", rte1, 0),
         (24, "RTE2", rte2, 0),
         (25, "STXT", stxt, 0),
-        (26, "snd ", swa, 1),
+        (26, "snd ", _mac_sound(stereo), 0) if director5 else (26, "snd ", swa, 1),
     ]
+    if director5:
+        chunks.append((104, "VWSC", _director5_score(), 0))
 
     fgei_body = bytearray()
     abmp_entries = bytearray()
@@ -139,7 +170,7 @@ def _build_synthetic_dcr() -> bytes:
 
     abmp_uncomp = _encode_varint(0) + _encode_varint(0) + _encode_varint(len(chunks)) + bytes(abmp_entries)
     abmp_comp = _encode_varint(0) + _encode_varint(len(abmp_uncomp)) + zlib.compress(abmp_uncomp)
-    fver = _encode_varint(0x500) + _encode_varint(1) + _encode_varint(1223)
+    fver = _encode_varint(0x500) + _encode_varint(1) + _encode_varint(version)
 
     body = (
         b"FGDM"
@@ -151,6 +182,46 @@ def _build_synthetic_dcr() -> bytes:
 
 
 class TestDcrParser(unittest.TestCase):
+    def test_catalog_matches_all_four_manifests_and_verified_hashes(self) -> None:
+        catalog = json.loads((ROOT / "data/known-files.json").read_text(encoding="utf-8"))
+        titles = catalog["supported_titles"]
+        self.assertEqual({entry["sha256"]: (entry["game_id"], entry["size_bytes"]) for entry in titles},
+                         wbd3_dcr.KNOWN_HASHES)
+        self.assertEqual([entry["game_id"] for entry in titles], ["wbd1", "wbd2", "wbd3", "wbd4"])
+        manifests = [json.loads(path.read_text(encoding="utf-8")) for path in ROOT.glob(".recomp*.json")]
+        self.assertEqual({entry["original"]["sha1"] for entry in manifests},
+                         {base64.b32decode(entry["sha1_base32_wayback"]).hex() for entry in titles})
+
+    def test_identification_uses_full_digest_and_size(self) -> None:
+        from unittest.mock import patch
+        data = _build_synthetic_dcr(1217)
+        result = wbd3_dcr.identify(data)
+        self.assertIsNone(result["verified_game"])
+        for size in (len(data), len(data) + 1):
+            with patch.dict(wbd3_dcr.KNOWN_HASHES, {result["sha256"]: ("wbd1", size)}):
+                self.assertEqual(wbd3_dcr.identify(data)["verified_game"], "wbd1" if size == len(data) else None)
+
+    def test_director5_score_and_system_palette(self) -> None:
+        arc = wbd3_dcr.DcrArchive(_build_synthetic_dcr(1217))
+        self.assertEqual(arc.detect_game_id(), "wbd1")
+        self.assertEqual(arc.frame_sprites[10][0].loc_h, 14)
+        self.assertEqual([(s.channel, s.member_num, s.loc_h, s.loc_v) for s in arc.frame_sprites[27]],
+                         [(1, 2, 123, 39), (9, 2, 280, 100)])
+        self.assertEqual(arc.decode_bitmap_rgba(2, True)[2][:8], bytes.fromhex("ffffff00000000ff"))
+        self.assertNotEqual(wbd3_dcr.DcrArchive(_build_synthetic_dcr(0)).detect_game_id(), "wbd1")
+
+    def test_director5_pcm_mono_and_stereo(self) -> None:
+        for stereo in (False, True):
+            arc = wbd3_dcr.DcrArchive(_build_synthetic_dcr(1217, stereo))
+            fmt, audio = arc.extract_sound_audio(6)
+            self.assertEqual(fmt, "wav")
+            with wave.open(io.BytesIO(audio)) as wav:
+                self.assertEqual((wav.getframerate(), wav.getnframes()), (22050, 8))
+                self.assertEqual(wav.getnchannels(), 2 if stereo else 1)
+                self.assertEqual(wav.getsampwidth(), 2 if stereo else 1)
+                expected = bytes(i ^ 1 for i in range(32)) if stereo else bytes(range(8))
+                self.assertEqual(wav.readframes(8), expected)
+
     def test_synthetic_dcr_end_to_end(self) -> None:
         arc = wbd3_dcr.DcrArchive(_build_synthetic_dcr())
         self.assertEqual(arc.dir_version, 1223)
@@ -197,24 +268,28 @@ class TestDcrParser(unittest.TestCase):
         dcr_path = os.environ.get("WBD1_DCR")
         if not dcr_path:
             self.skipTest("Set WBD1_DCR=/path/to/3DJROOF.dcr to verify retail WBD1 archive")
+        self.assertEqual(wbd3_dcr.identify(Path(dcr_path).read_bytes())["verified_game"], "wbd1")
         self.assertEqual(wbd3_dcr.cmd_verify(dcr_path), 0)
 
     def test_optional_retail_dcr(self) -> None:
         dcr_path = os.environ.get("WBD3_DCR")
         if not dcr_path:
             self.skipTest("Set WBD3_DCR=/path/to/waterballoon3.dcr to verify retail archive")
+        self.assertEqual(wbd3_dcr.identify(Path(dcr_path).read_bytes())["verified_game"], "wbd3")
         self.assertEqual(wbd3_dcr.cmd_verify(dcr_path), 0)
 
     def test_optional_retail_wbd2_dcr(self) -> None:
         dcr_path = os.environ.get("WBD2_DCR")
         if not dcr_path:
             self.skipTest("Set WBD2_DCR=/path/to/wbd2.dcr to verify retail WBD2 archive")
+        self.assertEqual(wbd3_dcr.identify(Path(dcr_path).read_bytes())["verified_game"], "wbd2")
         self.assertEqual(wbd3_dcr.cmd_verify(dcr_path), 0)
 
     def test_optional_retail_wbd4_dcr(self) -> None:
         dcr_path = os.environ.get("WBD4_DCR")
         if not dcr_path:
             self.skipTest("Set WBD4_DCR=/path/to/wbd4.dcr to verify retail WBD4 archive")
+        self.assertEqual(wbd3_dcr.identify(Path(dcr_path).read_bytes())["verified_game"], "wbd4")
         self.assertEqual(wbd3_dcr.cmd_verify(dcr_path), 0)
 
 

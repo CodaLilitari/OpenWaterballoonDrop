@@ -10,9 +10,12 @@
   "project": "OpenWaterballoonDrop3",
   "status": "released",
   "targets": [
-    "Android"
+    "Android",
+    "Windows",
+    "Linux",
+    "macOS"
   ],
-  "approach": "A clean-room Kotlin port reads the original Director 7.0 file on the Android device and runs the game with native touch controls.",
+  "approach": "A clean-room Kotlin port reads the original Director 7.0 file in a shared engine with native Android controls and a Java desktop player.",
   "maintainers": [
     {
       "name": "Andrei Kiralv",
@@ -21,7 +24,7 @@
   ],
   "links": [
     {
-      "label": "Android builds",
+      "label": "Project releases",
       "url": "https://github.com/CodaLilitari/OpenWaterballoonDrop3/releases"
     },
     {
@@ -33,5 +36,5 @@
       "url": "https://github.com/CodaLilitari/OpenWaterballoonDrop3/blob/main/docs/formats.md"
     }
   ],
-  "notes": "Select your own wbd2.dcr (311,453 bytes) in the Android app. The second game has five levels. All four games share one app. Each works independently with its own file."
+  "notes": "Select your own wbd2.dcr (311,453 bytes) in the player. The second game has five levels. All four games share one app. Each works independently with its own file. Desktop support starts with the 0.4.0 source. macOS remains untested."
 }

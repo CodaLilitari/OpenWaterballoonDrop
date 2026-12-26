@@ -10,9 +10,12 @@
   "project": "OpenWaterballoonDrop3",
   "status": "released",
   "targets": [
-    "Android"
+    "Android",
+    "Windows",
+    "Linux",
+    "macOS"
   ],
-  "approach": "A clean-room Kotlin port reads the original 1997 Director 5.0 file on the Android device and runs the game with native touch controls.",
+  "approach": "A clean-room Kotlin port reads the original 1997 Director 5.0 file in a shared engine with native Android controls and a Java desktop player.",
   "maintainers": [
     {
       "name": "Andrei Kiralv",
@@ -21,7 +24,7 @@
   ],
   "links": [
     {
-      "label": "Android builds",
+      "label": "Project releases",
       "url": "https://github.com/CodaLilitari/OpenWaterballoonDrop3/releases"
     },
     {
@@ -33,5 +36,5 @@
       "url": "https://github.com/CodaLilitari/OpenWaterballoonDrop3/blob/main/docs/formats.md"
     }
   ],
-  "notes": "Select your own 3DJROOF.dcr (295,977 bytes, March 1997) in the Android app. The first game has five levels with eggs, tomatoes, and seven targets. All four games share one app. Each works independently with its own file."
+  "notes": "Select your own 3DJROOF.dcr (295,977 bytes, March 1997) in the player. The first game has five levels with eggs, tomatoes, and seven targets. All four games share one app. Each works independently with its own file. Desktop support starts with the 0.4.0 source. macOS remains untested."
 }

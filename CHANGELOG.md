@@ -1,0 +1,20 @@
+# Changes
+
+## 0.4.0 — unreleased
+
+- Play all four games on Android and desktop. The Windows x64 ZIP includes a private Java runtime. The Java ZIP works with a graphical Java 17+ installation.
+- Pick games 1–4 by number or drag a movie onto the desktop player. Use a keyboard and mouse, switch to full screen and resume a paused round from the library.
+- See each game's best score and last-played status on the Android and desktop launchers. Use the compact two-column layout on narrow phones.
+- Stop instantly in the first game with Down, S or the Android Stop button. Play the original's PCM sound effects through Java Sound and the later games' MP3 effects through JLayer.
+- Validate game imports before saving. Android asks before replacing a different copy and uses an atomic file write. The optional Preview APK can coexist with an earlier install.
+- Reset the round clock and restore the level's starting score on retry. Stop drag movement at the pointer, show all ten scores and explain the fourth game's bonus threshold.
+- Check all four campaigns, Director 5 frame changes, palette and audio, Android imports and desktop controls using synthetic fixtures. Report missing retail checks as skipped and rerun when a configured movie changes.
+
+## 0.3.0
+
+- Vespera added the original [1997 game](docs/first-game.md), a four-game Android library, Director 5 support and a manifest for each classic game.
+- See the [published Android release](https://github.com/CodaLilitari/OpenWaterballoonDrop3/releases/tag/v0.3.0).
+
+## Earlier versions
+
+See the [release history](https://github.com/CodaLilitari/OpenWaterballoonDrop3/releases).

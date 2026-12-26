@@ -17,7 +17,9 @@
       "size_bytes": 295977,
       "sha256": "5bef5b3781b51426643893e855e390bf49fd220a7300b986afa35d8438af2913",
       "sha1_base32_wayback": "LFJEJTNPVLNWTVD7ECOLLEMV5BY5OFMG",
-      "levels": 5
+      "levels": 5,
+      "embed_source": "https://web.archive.org/web/19970213062139id_/http://www.3djoe.com/3DJGame.html",
+      "index_source": "https://web.archive.org/cdx/search/cdx?url=www.3djoe.com/3DJROOF.dcr&output=json&fl=timestamp,original,mimetype,statuscode,digest,length"
     },
     {
       "game_id": "wbd2",

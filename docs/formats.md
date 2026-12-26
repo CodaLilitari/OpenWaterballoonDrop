@@ -1,6 +1,6 @@
-# Binary Format Specification (`waterballoon3.dcr`)
+# Waterballoon Drop binary formats
 
-All multi-byte integers in `waterballoon3.dcr` are **big-endian** (`RIFX`).
+Sections 1–8 describe `waterballoon3.dcr`, whose multi-byte integers are **big-endian** (`RIFX`). Section 9 covers the Director 7 files for Drops 2 and 4. Section 10 describes the Director 5 file for Drop 1.
 
 ## 1. Afterburner Container (`RIFX` / `FGDM`)
 
