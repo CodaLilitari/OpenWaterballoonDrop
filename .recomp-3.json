@@ -1,0 +1,37 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Waterballoon Drop 4",
+  "system": "Macromedia Shockwave",
+  "type": "port",
+  "original": {
+    "revision": "Director 7.0",
+    "sha1": "7411a8667705e125302d94a6e1390ee6b112f9ce"
+  },
+  "project": "OpenWaterballoonDrop3",
+  "status": "released",
+  "targets": [
+    "Android"
+  ],
+  "approach": "A clean-room Kotlin port reads the original Director 7.0 file on the Android device and runs the game with native touch controls.",
+  "maintainers": [
+    {
+      "name": "Andrei Kiralv",
+      "link": "https://github.com/CodaLilitari"
+    }
+  ],
+  "links": [
+    {
+      "label": "Android builds",
+      "url": "https://github.com/CodaLilitari/OpenWaterballoonDrop3/releases"
+    },
+    {
+      "label": "Game mechanics",
+      "url": "https://github.com/CodaLilitari/OpenWaterballoonDrop3/blob/main/docs/mechanics.md"
+    },
+    {
+      "label": "File formats",
+      "url": "https://github.com/CodaLilitari/OpenWaterballoonDrop3/blob/main/docs/formats.md"
+    }
+  ],
+  "notes": "Select your own wbd4.dcr (1,088,942 bytes) in the Android app. The fourth game has six levels, including the double-score bonus round. All three games share one app. Each works independently with its own file."
+}

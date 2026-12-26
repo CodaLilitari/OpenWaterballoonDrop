@@ -1,0 +1,37 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Waterballoon Drop 3",
+  "system": "Macromedia Shockwave",
+  "type": "port",
+  "original": {
+    "revision": "Director 6.0",
+    "sha1": "44cec7c2fba32784f0826efa2564ae7b361d45aa"
+  },
+  "project": "OpenWaterballoonDrop3",
+  "status": "released",
+  "targets": [
+    "Android"
+  ],
+  "approach": "A clean-room Kotlin port reads the original Director 6.0 file on the Android device and runs the game with native touch controls.",
+  "maintainers": [
+    {
+      "name": "Andrei Kiralv",
+      "link": "https://github.com/CodaLilitari"
+    }
+  ],
+  "links": [
+    {
+      "label": "Android builds",
+      "url": "https://github.com/CodaLilitari/OpenWaterballoonDrop3/releases"
+    },
+    {
+      "label": "Game mechanics",
+      "url": "https://github.com/CodaLilitari/OpenWaterballoonDrop3/blob/main/docs/mechanics.md"
+    },
+    {
+      "label": "File formats",
+      "url": "https://github.com/CodaLilitari/OpenWaterballoonDrop3/blob/main/docs/formats.md"
+    }
+  ],
+  "notes": "Select your own waterballoon3.dcr (495,470 bytes) in the Android app. The ten-level third game has been tested on a physical Android phone. All three games share one app. Each works independently with its own file."
+}

@@ -66,6 +66,7 @@ Original Shockwave controls (`LEFT`/`RIGHT`, `SHIFT` sprint, `DOWN` duck in WBD3
 
 ## What is here
 
+- The recomp.board manifests list the original file and SHA-1 for [Waterballoon Drop 2](.recomp-2.json), [Waterballoon Drop 3](.recomp.json) and [Waterballoon Drop 4](.recomp-3.json).
 - [docs/porting-analysis.md](docs/porting-analysis.md): detailed comparison of Ruffle, ScummVM, DirPlayer, and native Kotlin clean-room porting
 - [docs/formats.md](docs/formats.md): byte-level specification of Director 6 (`RIFX`/`FGDM`) and Director 7 (`XFIR`/`MDGF`), multi-cast `CAS*`, `BITD` (1/8/16/32-bit), `CLUT`, `RTE2`, `XMED` text & `GIF89a`, `STXT`, `VWSC` (24 & 48-byte records), `VWLB`, and SWA/MP3 chunks
 - [docs/mechanics.md](docs/mechanics.md): complete specification of gameplay loops, physics, levels, targets, hazards, sprite Z-order, and audio triggers across Waterballoon Drop 2, 3, and 4
