@@ -76,7 +76,8 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          .\android\gradlew.bat -p android -PdesktopOnly :desktop:test :desktop:installDist
+          # Let Gradle release its Windows cache locks before setup-java archives the cache.
+          .\android\gradlew.bat --no-daemon -p android -PdesktopOnly :desktop:test :desktop:installDist
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           .\tools\package-windows.ps1 -Distribution android\desktop\build\install\OpenWaterballoonDrop -OutputDirectory "$env:RUNNER_TEMP\portable"
       - uses: actions/upload-artifact@v7
