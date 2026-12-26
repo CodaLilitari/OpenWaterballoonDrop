@@ -3,6 +3,7 @@ package com.openwbd3.app
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import com.openwbd3.core.dcr.DcrArchive
@@ -103,8 +104,19 @@ class AndroidUiTest {
                 view.tap(744f, 340f)
                 assertEquals(variant.id, ammo - 2, game.ammo)
                 assertEquals("Drop", view.contentDescription)
-                assertTrue(view.performClick())
+                var clicks = 0
+                view.setOnClickListener { clicks++ }
+                val now = SystemClock.uptimeMillis()
+                for (repeat in 0..1) {
+                    assertTrue(view.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SPACE, repeat)))
+                }
+                view.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SPACE))
+                assertEquals("Auto-repeat fired an extra action", 1, clicks)
                 assertEquals(ammo - 3, game.ammo)
+                view.tap(744f, 340f)
+                assertEquals("Touch bypassed the click listener", 2, clicks)
+                assertTrue(view.performClick())
+                assertEquals("Accessibility action bypassed the click listener", 3, clicks)
                 assertEquals("Redraws advanced the clock", 0, game.ticks)
             } finally {
                 assets.release()

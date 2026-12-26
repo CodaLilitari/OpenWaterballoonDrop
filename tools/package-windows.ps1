@@ -35,7 +35,7 @@ if ($image.StartsWith("$lib\", [StringComparison]::OrdinalIgnoreCase)) {
     throw 'Choose an output directory outside the distribution lib folder.'
 }
 
-$docs = 'NOTICE', 'LICENSE', 'LICENSE-ADDENDUM.md', 'README.md'
+$docs = 'NOTICE', 'LICENSE', 'LICENSE-ADDENDUM.md', 'README.md', 'PLAY.txt'
 foreach ($file in $docs + @('lib\desktop.jar', 'lib\core.jar', 'lib\jlayer-1.0.1.jar')) {
     if (!(Test-Path -LiteralPath (Join-Path $source $file) -PathType Leaf)) {
         throw "Missing $file. Pass the OpenWaterballoonDrop folder produced by :desktop:installDist."

@@ -1,0 +1,33 @@
+OpenWaterballoonDrop   |   PC quick start
+
+Extract the whole ZIP first. In the Windows package, double-click
+OpenWaterballoonDrop.exe and keep the app and runtime folders beside it.
+In the Java package, use Java 17 or newer and run bin/OpenWaterballoonDrop
+on Linux or macOS, or bin\OpenWaterballoonDrop.bat on Windows.
+
+Drag one of your game files into the window or press Ctrl+O.
+
+  Drop 2     wbd2.dcr
+  Drop 3     waterballoon3.dcr
+  Drop 4     wbd4.dcr
+
+The games are separate from the player. You only need one file to start.
+Keep it in place. If you move it, use Ctrl+O to remember its new location.
+
+  Space / Enter    Start, continue, or drop a balloon
+  A / D            Move left or right (arrow keys also work)
+  Shift            Hold to run
+  S / Down         Duck in games 3 and 4
+  Left click       Use a menu button or drop a balloon during play
+  Right drag       Move toward the pointer
+  P / Esc          Pause or resume
+  R                Retry while paused
+  G                Return to the library. Esc resumes the current game.
+  M                Mute or unmute
+  F11              Toggle full screen
+
+Scores, sound preference, and game paths stay on this computer in
+.openwaterballoondrop/library.properties under your home folder.
+
+Project and source code
+https://github.com/CodaLilitari/OpenWaterballoonDrop3

@@ -455,7 +455,7 @@ class Wbd3GameView(
         return true
     }
 
-    private fun press(x: Float, y: Float, pid: Int) {
+    private fun pressSecondary(x: Float, y: Float, pid: Int) {
         if (chipPause.contains(x, y) || (paused && stageRect.contains(x, y))) {
             if (paused) paused = false else onRequestPauseMenu()
             return
@@ -472,10 +472,7 @@ class Wbd3GameView(
         val stageX = ((x - stageRect.left) / scale).toInt()
         val stageY = ((y - stageRect.top) / scale).toInt()
         if (engine.screen != GameScreen.PLAYING) {
-            if (btnDrop.contains(x, y)) {
-                performClick()
-                return
-            } else if (stageRect.contains(x, y)) {
+            if (stageRect.contains(x, y)) {
                 if (!engine.handleStageTap(stageX, stageY) && engine.screen == GameScreen.SPLASH) {
                     engine.pressPrimaryAction()
                 }
@@ -485,10 +482,6 @@ class Wbd3GameView(
         }
 
         when {
-            btnDrop.contains(x, y) -> {
-                activePointers[pid] = TouchControl.DROP
-                performClick()
-            }
             engine.supportsDuck && btnDuck.contains(x, y) -> activePointers[pid] = TouchControl.DUCK
             btnSprint.contains(x, y) -> {
                 sprintLatched = !sprintLatched
@@ -507,7 +500,15 @@ class Wbd3GameView(
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 val i = event.actionIndex
-                press(event.getX(i), event.getY(i), event.getPointerId(i))
+                val x = event.getX(i)
+                val y = event.getY(i)
+                val pid = event.getPointerId(i)
+                if (!paused && btnDrop.contains(x, y)) {
+                    if (engine.screen == GameScreen.PLAYING) activePointers[pid] = TouchControl.DROP
+                    performClick()
+                } else {
+                    pressSecondary(x, y, pid)
+                }
             }
             MotionEvent.ACTION_MOVE -> {
                 for (i in 0 until event.pointerCount) {
@@ -543,12 +544,7 @@ class Wbd3GameView(
                 }
             }
             KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_BUTTON_A -> {
-                if (event.repeatCount == 0) {
-                    if (paused) paused = false else {
-                        engine.pressPrimaryAction()
-                        refresh()
-                    }
-                }
+                if (event.repeatCount == 0) performClick()
             }
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_D,
             KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_SHIFT_RIGHT, KeyEvent.KEYCODE_BUTTON_L1,
