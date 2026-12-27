@@ -4,6 +4,8 @@ import com.openwbd3.core.dcr.DcrArchive
 import com.openwbd3.core.dcr.GameVariant
 import com.openwbd3.core.game.Wbd3Engine
 import com.openwbd3.core.game.GameScreen
+import com.openwbd3.core.media.HdPack
+import com.openwbd3.core.media.MediaState
 import java.awt.*
 import java.awt.datatransfer.DataFlavor
 import java.awt.event.*
@@ -16,6 +18,14 @@ import javax.swing.filechooser.FileNameExtensionFilter
 private const val TITLE = "OpenWaterballoonDrop"
 
 fun main(args: Array<String>) {
+    if (args.firstOrNull() == "--export-hd-sounds") {
+        require(args.size == 3) { "Usage  OpenWaterballoonDrop --export-hd-sounds <movie.dcr> <new-pack.zip>" }
+        val archive = readGame(Path.of(args[1])).archive
+        val count = exportSounds(archive, Path.of(args[2]))
+        val label = if (count == 1) "effect" else "effects"
+        println("Saved $count $label for ${archive.detectGameVariant().displayName} to ${args[2]}")
+        return
+    }
     SwingUtilities.invokeLater {
         try {
             val home = System.getProperty("user.home")
@@ -158,7 +168,20 @@ internal class DesktopApp(private val library: Library) {
             isVisible = true
         }
         object : SwingWorker<Wbd3Engine, Unit>() {
-            override fun doInBackground() = readGame(path, expected)
+            private var media = MediaState.classic
+            private var warning: String? = null
+            override fun doInBackground(): Wbd3Engine {
+                val engine = readGame(path, expected)
+                val archive = engine.archive
+                val pack = try {
+                    library.packPath(archive.sha256)?.let { HdPack.read(it.toFile(), archive, ::decodeImage) }
+                } catch (e: Exception) {
+                    warning = "Opening without the custom HD pack. ${e.message.orEmpty().take(160)}"
+                    null
+                }
+                media = media.change(archive, library.enhancements, pack)
+                return engine
+            }
             override fun done() {
                 loading = false
                 if (!window.isDisplayable) return
@@ -173,7 +196,8 @@ internal class DesktopApp(private val library: Library) {
                             "Unrecognized edition", JOptionPane.YES_NO_OPTION)
                         if (choice != JOptionPane.YES_OPTION) return
                     }
-                    val next = PlayPanel(engine, library, ::lobby, ::fullScreen)
+                    warning?.let { JOptionPane.showMessageDialog(window, it, "HD pack", JOptionPane.WARNING_MESSAGE) }
+                    val next = PlayPanel(engine, library, ::lobby, ::fullScreen, media)
                     try {
                         library.remember(variant, path)
                     } catch (e: Exception) {

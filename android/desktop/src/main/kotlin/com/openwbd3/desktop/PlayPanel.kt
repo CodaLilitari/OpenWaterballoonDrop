@@ -1,10 +1,12 @@
 package com.openwbd3.desktop
 
 import com.openwbd3.core.game.*
+import com.openwbd3.core.media.MediaState
 import java.awt.*
 import java.awt.event.KeyEvent.*
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
+import java.awt.geom.Rectangle2D
 import javax.swing.*
 import javax.swing.border.EmptyBorder
 
@@ -44,10 +46,12 @@ internal class PlayPanel(
     private val library: Library,
     private val showLibrary: () -> Unit,
     private val fullScreen: () -> Unit,
+    initialMedia: MediaState = MediaState.classic,
 ) : JPanel(BorderLayout()), AutoCloseable {
     private val controls = Controls()
-    private val stage = Stage(engine.archive)
-    private val sounds = DesktopSounds(engine.archive)
+    private var media = initialMedia
+    private val stage = Stage(engine.archive).apply { configure(initialMedia) }
+    private var sounds = DesktopSounds(engine.archive, media.effects)
     private val clock = FrameClock(engine.frameRate)
     private val timer = Timer(12) { tick() }
     private var frame = engine.buildRenderFrame()
@@ -69,7 +73,7 @@ internal class PlayPanel(
             val r = stageRect()
             stage.draw(a, r, frame)
             a.color = line
-            a.drawRect(r.x - 1, r.y - 1, r.width + 1, r.height + 1)
+            a.draw(Rectangle2D.Double(r.x - 1, r.y - 1, r.width + 1, r.height + 1))
             if (paused) {
                 a.smooth()
                 a.color = Color(4, 17, 34, 188)
@@ -87,13 +91,15 @@ internal class PlayPanel(
         }
     }
 
-    private fun stageRect(): Rectangle = fitStage(screen.width, screen.height, engine.stageWidth, engine.stageHeight)
+    private fun stageRect(): Rectangle2D =
+        fitStage(screen.width, screen.height, engine.stageWidth, engine.stageHeight, media.options.picture,
+            screen.graphicsConfiguration?.defaultTransform?.scaleX ?: 1.0)
 
     init {
         background = navy
         screen.background = deep
         sounds.muted = muted
-        val bar = JPanel(FlowLayout(FlowLayout.CENTER, 7, 8)).apply {
+        val bar = JPanel(FlowLayout(FlowLayout.CENTER, 5, 8)).apply {
             isOpaque = false
             add(ActionButton("Games", cyan, showLibrary))
             add(ActionButton("Title") { change { engine.openStartScreen() } })
@@ -101,6 +107,9 @@ internal class PlayPanel(
             add(retry)
             add(pause)
             add(sound)
+            add(ActionButton("HD") { enhancements() }.apply {
+                toolTipText = "Picture, textures and sound (F8)"
+            })
             add(ActionButton("Full screen") { fullScreen() })
         }
         add(bar, BorderLayout.NORTH)
@@ -135,7 +144,7 @@ internal class PlayPanel(
             override fun mouseDragged(e: MouseEvent) {
                 if (controls.aim == null) return
                 val r = stageRect()
-                controls.aim = ((e.x - r.x) * frame.stageWidth / r.width).coerceIn(0, frame.stageWidth - 1)
+                controls.aim = ((e.x - r.x) * frame.stageWidth / r.width).toInt().coerceIn(0, frame.stageWidth - 1)
             }
         }
         screen.addMouseListener(mouse)
@@ -172,6 +181,25 @@ internal class PlayPanel(
         save { library.setMuted(muted) }
     }
 
+    private fun enhancements() {
+        val wasPaused = paused
+        suspendGame()
+        try {
+            showEnhancements(this, library, engine.archive, media) { next ->
+                if (closed) return@showEnhancements
+                if (next.effects !== media.effects) {
+                    sounds.close()
+                    sounds = DesktopSounds(engine.archive, next.effects).apply { muted = true }
+                }
+                media = next
+                stage.configure(media)
+                screen.repaint()
+            }
+        } finally {
+            if (!closed && !wasPaused && paused) togglePause()
+        }
+    }
+
     private fun restartLevel() {
         if (engine.screen == GameScreen.PLAYING || engine.screen == GameScreen.TALLY) {
             change { engine.startLevel(engine.currentLevelIndex) }
@@ -204,6 +232,7 @@ internal class PlayPanel(
             VK_ESCAPE, VK_P -> togglePause()
             VK_SPACE, VK_ENTER -> action()
             VK_M -> toggleMute()
+            VK_F8 -> enhancements()
             VK_R -> if (paused) restartLevel()
             VK_G -> showLibrary()
         }
@@ -292,7 +321,7 @@ internal class PlayPanel(
     }
 
     companion object {
-        val actions = setOf(VK_ESCAPE, VK_P, VK_SPACE, VK_ENTER, VK_M, VK_R, VK_G)
+        val actions = setOf(VK_ESCAPE, VK_P, VK_SPACE, VK_ENTER, VK_M, VK_R, VK_G, VK_F8)
         private val keys = actions + setOf(VK_LEFT, VK_A, VK_RIGHT, VK_D, VK_SHIFT, VK_S, VK_DOWN)
     }
 }

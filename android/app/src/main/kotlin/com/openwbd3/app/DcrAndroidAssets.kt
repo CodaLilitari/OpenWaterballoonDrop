@@ -6,8 +6,21 @@ import android.graphics.BitmapFactory
 import android.media.AudioAttributes
 import android.media.SoundPool
 import com.openwbd3.core.dcr.DcrArchive
+import com.openwbd3.core.dcr.DecodedImage
 import com.openwbd3.core.game.SoundId
+import com.openwbd3.core.media.MediaState
+import com.openwbd3.core.media.TextureBank
 import java.io.File
+
+internal fun decodeImage(data: ByteArray): DecodedImage? {
+    val bitmap = BitmapFactory.decodeByteArray(data, 0, data.size) ?: return null
+    val w = bitmap.width
+    val h = bitmap.height
+    val pixels = IntArray(w * h)
+    bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+    bitmap.recycle() // A temporary decode only, never passed to a view or display list.
+    return DecodedImage(w, h, pixels)
+}
 
 /**
  * Decodes images on demand and preloads SoundPool effects (PCM WAV or MP3)
@@ -17,10 +30,18 @@ class DcrAndroidAssets(
     context: Context,
     val archive: DcrArchive,
 ) {
-    private val opaqueBitmaps = HashMap<Int, Bitmap>()
-    private val transparentBitmaps = HashMap<Int, Bitmap>()
-    private val richTextBitmaps = HashMap<Int, Bitmap>()
-    private val embeddedGifBitmaps = HashMap<Int, Bitmap>()
+    internal val textures = TextureBank(archive, ::decodeImage, {
+        Bitmap.createBitmap(it.argb, it.width, it.height, Bitmap.Config.ARGB_8888)
+    }, pixelBudget = (Runtime.getRuntime().maxMemory() / 32).coerceIn(2L shl 20, 8L shl 20).toInt())
+    internal var media = MediaState.classic
+        private set
+    private val hdPlayer = HdPlayer()
+
+    internal fun configure(next: MediaState) {
+        stopSounds()
+        textures.configure(next.options.hdTextures, next.pack)
+        media = next
+    }
 
     private val soundPool: SoundPool = SoundPool.Builder()
         .setMaxStreams(MAX_STREAMS)
@@ -43,12 +64,7 @@ class DcrAndroidAssets(
         }
 
     init {
-        try {
-            preloadSounds()
-        } catch (e: Exception) {
-            soundPool.release()
-            throw e
-        }
+        preloadSounds()
     }
 
     private fun preloadSounds() {
@@ -58,44 +74,29 @@ class DcrAndroidAssets(
             val skey = archive.soundKeyByName(sid.castName) ?: continue
             if (!archive.sounds.containsKey(skey)) continue
             val spId = loaded.getOrPut(skey) {
-                val extracted = archive.extractSoundAudio(skey)
-                if (extracted.bytes.isEmpty() || extracted.format !in listOf("mp3", "wav")) return@getOrPut 0
-                val sndFile = File(sfxCacheDir, "snd_$skey.${extracted.format}")
-                if (sndFile.length() != extracted.bytes.size.toLong()) sndFile.writeBytes(extracted.bytes)
-                soundPool.load(sndFile.absolutePath, 1)
+                try {
+                    val extracted = archive.extractSoundAudio(skey)
+                    if (extracted.bytes.isEmpty() || extracted.format !in listOf("mp3", "wav")) return@getOrPut 0
+                    val sndFile = File(sfxCacheDir, "snd_$skey.${extracted.format}")
+                    if (sndFile.length() != extracted.bytes.size.toLong()) sndFile.writeBytes(extracted.bytes)
+                    soundPool.load(sndFile.absolutePath, 1)
+                } catch (_: Exception) {
+                    0 // A missing cache file or damaged effect must not disable every other sound.
+                }
             }
             if (spId != 0) soundIdMap[sid] = spId
         }
     }
 
-    fun getBitmap(memberNum: Int, transparentBg: Boolean): Bitmap? {
-        val cache = if (transparentBg) transparentBitmaps else opaqueBitmaps
-        cache[memberNum]?.let { return it }
-        if (!archive.bitmaps.containsKey(memberNum)) return null
-        val decoded = archive.decodeBitmapArgb(memberNum, transparentBg)
-        val bmp = Bitmap.createBitmap(decoded.argb, decoded.width, decoded.height, Bitmap.Config.ARGB_8888)
-        cache[memberNum] = bmp
-        return bmp
-    }
-
-    fun getRichTextBitmap(memberNum: Int): Bitmap? {
-        richTextBitmaps[memberNum]?.let { return it }
-        if (!archive.richTexts.containsKey(memberNum)) return null
-        val decoded = archive.decodeRichTextArgb(memberNum)
-        val bmp = Bitmap.createBitmap(decoded.argb, decoded.width, decoded.height, Bitmap.Config.ARGB_8888)
-        richTextBitmaps[memberNum] = bmp
-        return bmp
-    }
-
-    fun getEmbeddedGif(memberNum: Int): Bitmap? {
-        embeddedGifBitmaps[memberNum]?.let { return it }
-        val raw = archive.embeddedGifs[memberNum] ?: return null
-        val bmp = BitmapFactory.decodeByteArray(raw, 0, raw.size) ?: return null
-        embeddedGifBitmaps[memberNum] = bmp
-        return bmp
-    }
-
     fun playSound(soundId: SoundId) {
+        if (muted) return
+        val hd = media.effects?.get(soundId)
+        if (hd != null) {
+            hdPlayer.play(hd) { playOriginal(soundId) }
+        } else playOriginal(soundId)
+    }
+
+    private fun playOriginal(soundId: SoundId) {
         if (muted) return
         val spId = soundIdMap[soundId] ?: return
         // Stop an older, possibly long-running effect before losing its stream ID.
@@ -105,17 +106,17 @@ class DcrAndroidAssets(
     }
 
     fun stopSounds() {
+        hdPlayer.stop()
         streams.forEach { soundPool.stop(it) }
         streams.clear()
     }
 
     fun release() {
+        hdPlayer.close()
         soundPool.release()
         // A hardware display list can still hold these bitmaps after the view detaches.
-        opaqueBitmaps.clear()
-        transparentBitmaps.clear()
-        richTextBitmaps.clear()
-        embeddedGifBitmaps.clear()
+        textures.clear()
+        media = MediaState.classic
     }
 
     private companion object {

@@ -44,13 +44,16 @@ def check_package(path):
         if android:
             for item in NOTICES:
                 compare("assets/legal/" + item, ROOT / item)
-            compare("assets/legal/JetBrains.txt", THIRD_PARTY / "JetBrains.txt")
-            required = ["AndroidManifest.xml", "classes.dex"]
+            for item in ("JetBrains.txt", "JLayer.txt", "LGPL-2.txt"):
+                compare("assets/legal/" + item, THIRD_PARTY / item)
+            required = ["AndroidManifest.xml", "classes.dex", "assets/legal/jlayer-1.0.1-sources.jar",
+                        "javazoom/jl/decoder/sfd.ser"]
         else:
             prefix = NAME + ("/" if windows else "-desktop/")
             for item in (*NOTICES, "README.md", "CHANGELOG.md", "docs/desktop.png", "docs/android.png",
-                         "data/known-files.json"):
+                         "docs/enhancements.md", "data/known-files.json"):
                 compare(prefix + item, ROOT / item)
+            compare(prefix + "PLAY.txt", ROOT / "android/desktop/src/dist/PLAY.txt")
             for screenshot in (ROOT / "docs/screenshots").glob("*.png"):
                 compare(prefix + screenshot.relative_to(ROOT).as_posix(), screenshot)
             for item in ("JLayer.txt", "LGPL-2.txt", "JetBrains.txt"):

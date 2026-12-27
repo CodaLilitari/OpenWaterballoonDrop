@@ -1,6 +1,7 @@
 JLayer 1.0.1 (JavaZoom and contributors)
 
-The desktop app uses JLayer to decode sound effects from your own game files.
+Desktop playback and the optional Android HD mode use JLayer to decode
+sound effects from your own game files.
 The unmodified library is distributed under the GNU Library General Public
 License, version 2 or later. The full license is in LGPL-2.txt.
 
@@ -10,6 +11,12 @@ Portions copyright (c) 1991 MPEG/audio software simulation group, All Rights Res
 You may replace jlayer-1.0.1.jar with a compatible modified version using
 the same filename. It is in app/ in the Windows package and lib/ in the
 Java distribution. Close the app before replacing the library.
+
+The Android package includes the JLayer source JAR under assets/legal/.
+To use a compatible modified JAR on Android, replace the JLayer dependency
+in android/core/build.gradle.kts with your local JAR, update decoderSource
+in android/app/build.gradle.kts to point to its matching source JAR, and
+rebuild the app from the project sources using the README instructions.
 
 Source and individual copyright notices
 https://repo.maven.apache.org/maven2/javazoom/jlayer/1.0.1/jlayer-1.0.1-sources.jar

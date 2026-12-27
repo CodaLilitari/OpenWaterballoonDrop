@@ -12,8 +12,10 @@ import json
 import os
 import struct
 import sys
+import tempfile
 import unittest
 import wave
+import zipfile
 import zlib
 from pathlib import Path
 
@@ -182,6 +184,59 @@ def _build_synthetic_dcr(version: int = 1223, stereo: bool = False) -> bytes:
 
 
 class TestDcrParser(unittest.TestCase):
+    def test_hd_catalog_binds_replacements_to_the_exact_movie(self) -> None:
+        arc = wbd3_dcr.DcrArchive(_build_synthetic_dcr(1217))
+        catalog = wbd3_dcr.hd_catalog(arc)
+        self.assertEqual(catalog["textures"]["textures/2.png"]["width"], 2)
+        self.assertEqual(catalog["textures"]["textures/4.png"]["kind"], "label")
+        self.assertEqual(catalog["sounds"]["sounds/6.wav"]["member"], 6)
+        arc.sounds[200003] = wbd3_dcr.SoundInfo(3, "", 1001, 0, 8, 0, 2)
+        arc.sounds[200004] = wbd3_dcr.SoundInfo(4, "", 1002, 1, 200, 0, 2)
+        self.assertEqual({"sounds/6.wav", "sounds/200004.wav"}, set(wbd3_dcr.hd_catalog(arc)["sounds"]))
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "textures").mkdir()
+            image = root / "textures/2.png"
+            image.write_bytes(wbd3_dcr.encode_png_rgba(4, 4, b"\xff\x88\x11\xff" * 16))
+            dest = root / "example.zip"
+            self.assertEqual(1, wbd3_dcr.make_hd_pack(arc, root, dest))
+            with zipfile.ZipFile(dest) as pack:
+                self.assertEqual(pack.read("movie.sha256").decode(), arc.sha256)
+                self.assertEqual(pack.read("textures/2.png"), image.read_bytes())
+            with self.assertRaises(FileExistsError):
+                wbd3_dcr.make_hd_pack(arc, root, dest)
+            image.write_bytes(wbd3_dcr.encode_png_rgba(4, 3, b"\0" * 48))
+            with self.assertRaises(ValueError):
+                wbd3_dcr.make_hd_pack(arc, root, root / "bad.zip")
+            self.assertFalse((root / "bad.zip").exists())
+
+    def test_hd_pack_validates_wav_and_preserves_input_identity(self) -> None:
+        arc = wbd3_dcr.DcrArchive(_build_synthetic_dcr(1217))
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "sounds").mkdir()
+            sound = root / "sounds/6.wav"
+            first = root / "first.zip"
+            second = root / "second.zip"
+            for rate in (22050, 48000):
+                with wave.open(str(sound), "wb") as out:
+                    out.setparams((1, 2, rate, 0, "NONE", "NONE"))
+                    out.writeframes(b"\0\0" * 9)
+                if rate == 22050:
+                    with self.assertRaisesRegex(ValueError, "48 kHz"):
+                        wbd3_dcr.make_hd_pack(arc, root, first)
+                    self.assertFalse(first.exists())
+            marker = root / "movie.sha256"
+            marker.write_text("f" * 64)
+            with self.assertRaisesRegex(ValueError, "different movie"):
+                wbd3_dcr.make_hd_pack(arc, root, first)
+            marker.write_text(arc.sha256)
+            for dest in (first, second):
+                self.assertEqual(1, wbd3_dcr.make_hd_pack(arc, root, dest))
+            self.assertEqual(first.read_bytes(), second.read_bytes())
+            with zipfile.ZipFile(first) as pack:
+                self.assertEqual(pack.read("sounds/6.wav"), sound.read_bytes())
+
     def test_catalog_matches_all_four_manifests_and_verified_hashes(self) -> None:
         catalog = json.loads((ROOT / "data/known-files.json").read_text(encoding="utf-8"))
         titles = catalog["supported_titles"]

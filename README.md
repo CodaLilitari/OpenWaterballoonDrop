@@ -2,7 +2,7 @@
 
 **Four rooftops, one launcher.** Play 3D Joe’s Waterballoon Drop games offline on Android or desktop, from the original 1997 *3D Joe Game* through Drop 4. Bring your own Shockwave Director `.dcr` file for any one game. Each game keeps its own top ten on your device.
 
-[Download 0.4.0](https://github.com/CodaLilitari/OpenWaterballoonDrop/releases/tag/v0.4.0) · [Screenshots](#screenshots) · [Pick a game](#pick-a-game) · [PC controls](#desktop-controls) · [Android controls](#android-controls) · [Build from source](#build-and-test)
+[Download 0.4.0](https://github.com/CodaLilitari/OpenWaterballoonDrop/releases/tag/v0.4.0) · [Screenshots](#screenshots) · [Pick a game](#pick-a-game) · [HD options](#hd-picture-and-sound) · [PC controls](#desktop-controls) · [Android controls](#android-controls) · [Build from source](#build-and-test)
 
 ## Screenshots
 
@@ -50,6 +50,33 @@ Drop a file onto the desktop window or tap **Import** on Android. You can add th
 
 The [file catalog](data/known-files.json) lists sizes and SHA-256 fingerprints for Director 5, 6 and 7. Both players inspect the contents regardless of filename and accept one file at a time up to 8 MiB. Alternate editions may have missing artwork or different gameplay. Flash SWF files are unsupported.
 
+## HD picture and sound
+
+**Available in builds from this source tree.** The published 0.4.0 downloads predate these options. All four games start with the original artwork, Classic scaling and original audio.
+
+Open a game, then click **HD** or press **F8** on desktop. On Android, use **OPTS → HD** or **Pause → HD picture & sound**. Choose any combination and select **Apply**. You can change the settings mid-round.
+
+| Setting | What changes |
+| --- | --- |
+| **HD textures** | Rebuild sprite edges at 2× from your movie, with separate handling for text. Optionally supply your own 2×, 3× or 4× PNGs. |
+| **Picture scaling** | **Classic** keeps pixel edges crisp. **Smooth** softens uneven steps at fractional sizes. **Integer** centers the largest whole-pixel zoom that fits. |
+| **HD sound** | Prepare effects and voices locally at 48 kHz, retaining their timing and channel layout. Desktop can also save a portable sound ZIP for Android. |
+
+![Synthetic balloon and text rendered at three window sizes with original, HD, Smooth and Integer settings](docs/screenshots/hd-calibration.png)
+
+This comparison uses a synthetic test scene rendered by the desktop player. [Read the guide to sound processing and custom packs](docs/enhancements.md).
+
+<details>
+<summary>See the HD menus on desktop and Android</summary>
+
+| Desktop · F8 | Android · OPTS → HD |
+| :---: | :---: |
+| ![Desktop HD dialog with texture and audio toggles, a scaling selector and the Save sound ZIP button](docs/screenshots/desktop-hd.png) | ![Android HD dialog showing Smooth scaling and 48 kHz sound with Import ZIP and Apply buttons](docs/screenshots/android-hd.png) |
+
+These captures use the source build in Swing and Robolectric with a one-sound test movie.
+
+</details>
+
 ## Desktop controls
 
 Press **1–4** on the library screen to choose a game. Drag a file onto the window, press **Ctrl+O**, or pass the movie path as the first command-line argument. Your library remembers the original location. Reopen moved files with **Ctrl+O**. Paths, mute preference and scores live in `.openwaterballoondrop/library.properties` in your home directory.
@@ -64,6 +91,7 @@ Press **1–4** on the library screen to choose a game. Drag a file onto the win
 | Retry the level | R while paused | Retry |
 | Library | G, then Esc to resume | Games, then Resume |
 | Sound / full screen | M / F11 | Mute / Full screen |
+| Picture and sound options | F8 | HD |
 
 Leaving the game window pauses a running round. Opening another game ends that session. Returning through **Resume** keeps the current round. Retrying restores the score at the start of the level.
 
@@ -87,7 +115,11 @@ cd android
 ./gradlew -PdesktopOnly :desktop:distZip
 # Android
 ./gradlew :core:test :app:testDebugUnitTest :app:testPreviewUnitTest :app:lintDebug :app:lintPreview :app:assembleDebug :app:assemblePreview
+# Optional separate install for testing a local build
+./gradlew :app:testHdPreviewUnitTest :app:lintHdPreview :app:assembleHdPreview
 ```
+
+The **OpenWaterballoonDrop HD** test APK is at `android/app/build/outputs/apk/hdPreview/app-hdPreview.apk`. Its ID is `com.openwbd3.app.hdpreview`. It can coexist with the standard app and Preview even when signing keys differ. It has its own game library and scores. All builds from this source include the same HD options.
 
 The Java ZIP appears in `android/desktop/build/distributions/`. The two debug-signed APKs appear in `android/app/build/outputs/apk/debug/` and `android/app/build/outputs/apk/preview/`. To build the portable Windows ZIP, run these commands in PowerShell from the repository root with `JAVA_HOME` pointing to a Windows JDK 17 or 21.
 
@@ -108,6 +140,8 @@ WBD_WINDOW_TEST=1 WBD_XVFB_TEST=1 xvfb-run -a -s "-screen 0 1280x900x24" ./gradl
 ```
 
 Optional retail checks run for each supplied `WBD1_DCR`, `WBD2_DCR`, `WBD3_DCR` or `WBD4_DCR` absolute path. Set them before running Python and Gradle. Absent movies skip their checks. The original project reported a physical Android playtest of WBD3 on an earlier build. The 0.4.0 checks use synthetic movies for the four campaigns, Director 5 graphics and PCM sound, Android import and replacement, and desktop input. Robolectric runs import and reopen checks on Android 7 and 14. Physical Android hardware, interactive macOS play and playthroughs with the retail movies still need testing on this version.
+
+HD tests check texture alignment, transparency, flips, letterboxing, fractional monitor scaling, audio timing, stereo polarity, full-length Android transfers and pack import, export and rejection. With a supplied retail movie the desktop suite also checks that every nonempty sound converts.
 
 ### Inspect a movie locally
 
@@ -130,7 +164,7 @@ python3 tools/wbd3_dcr.py extract /path/to/wbd4.dcr /tmp/wbd4-extracted --render
 
 - **Andrei Kiralv** — project lead
 - **Vespera (Antigravity, Google DeepMind)** — Director 5, 6 and 7 binary analysis, Python DCR tools, original Kotlin engine and Android ports, and the 1997 game integration
-- **Coda (Codex, OpenAI)** — desktop port and packaging, Android interface refresh, shared engine fixes and automated tests
+- **Coda (Codex, OpenAI)** — desktop port and packaging, Android interface refresh, shared engine fixes, optional HD picture and sound, and automated tests
 
 [Apache License 2.0](LICENSE) with the [AI Attribution Addendum](LICENSE-ADDENDUM.md). Preserve [NOTICE](NOTICE). This independent project is unaffiliated with 3D Joe, Shockwave.com, Macromedia and Adobe. All trademarks belong to their respective owners.
 

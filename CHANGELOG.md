@@ -1,5 +1,11 @@
 # Changes
 
+## Unreleased
+
+- Choose HD textures, Smooth or Integer picture scaling and 48 kHz audio independently in all four games. The original settings remain the defaults.
+- Change options without restarting a round. Use **F8** or **HD** on desktop, or **OPTS → HD** on Android.
+- Load a [custom ZIP](docs/enhancements.md) for an exact movie edition. Export a complete sound ZIP from desktop, or use the Python catalog and pack commands to assemble your own replacements.
+
 ## [0.4.0](https://github.com/CodaLilitari/OpenWaterballoonDrop/releases/tag/v0.4.0) — 26 December 2026
 
 - The project is now **OpenWaterballoonDrop**. Existing app IDs, library locations and high scores are unchanged. Android includes the credits and license text under **OPTS → Credits**.

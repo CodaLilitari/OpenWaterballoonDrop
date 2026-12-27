@@ -21,6 +21,8 @@ import com.openwbd3.core.game.InputState
 import com.openwbd3.core.game.RenderFrame
 import com.openwbd3.core.game.SoundId
 import com.openwbd3.core.game.Wbd3Engine
+import com.openwbd3.core.media.Picture
+import kotlin.math.floor
 
 /**
  * Canvas, controls and fixed-rate Director updates all run on the UI looper.
@@ -148,10 +150,13 @@ class Wbd3GameView(
         // Reserve two rails before fitting the stage, even on narrow or split-screen devices.
         val size = settings.buttonScaleFactor
         val rail = minOf(w * .20f, maxOf(112f * density, h * .21f) * size)
-        scale = minOf((w - rail * 2f) / engine.stageWidth, h.toFloat() / engine.stageHeight)
-        val left = (w - engine.stageWidth * scale) * .5f
-        val top = (h - engine.stageHeight * scale) * .5f
-        stageRect.set(left, top, w - left, h - top)
+        val picture = assets.media.options.picture
+        val fit = minOf((w - rail * 2f) / engine.stageWidth, h.toFloat() / engine.stageHeight)
+        scale = picture.scale(fit.toDouble()).toFloat()
+        fun center(extra: Float) = if (picture == Picture.INTEGER && fit >= 1) floor(extra / 2) else extra / 2
+        val left = center(w - engine.stageWidth * scale)
+        val top = center(h - engine.stageHeight * scale)
+        stageRect.set(left, top, left + engine.stageWidth * scale, top + engine.stageHeight * scale)
 
         val pad = minOf(8f * density, h * .022f, rail * .08f)
         val buttonW = minOf(left - pad * 2, maxOf(120f * density, h * .28f) * size)
@@ -271,37 +276,22 @@ class Wbd3GameView(
         canvas.clipRect(stageRect)
         canvas.drawColor(Color.BLACK)
 
+        val options = assets.media.options
         for (sp in frame.sprites) {
             spritePaint.alpha = (sp.blend * 255 / 100).coerceIn(0, 255)
-            when {
-                sp.isEmbeddedGif -> {
-                    val bmp = assets.getEmbeddedGif(sp.memberNum) ?: continue
-                    val w = if (sp.overrideWidth > 0) sp.overrideWidth else bmp.width
-                    val h = if (sp.overrideHeight > 0) sp.overrideHeight else bmp.height
-                    val x0 = stageRect.left + (sp.locH - w / 2f) * scale
-                    val y0 = stageRect.top + (sp.locV - h / 2f) * scale
-                    src.set(0, 0, bmp.width, bmp.height)
-                    dst.set(x0, y0, x0 + w * scale, y0 + h * scale)
-                    drawSpriteBitmap(canvas, bmp, src, dst, sp.flipH)
-                }
-                sp.isRichText -> {
-                    val bmp = assets.getRichTextBitmap(sp.memberNum) ?: continue
-                    val x0 = stageRect.left + sp.locH * scale
-                    val y0 = stageRect.top + sp.locV * scale
-                    src.set(0, 0, bmp.width, bmp.height)
-                    dst.set(x0, y0, x0 + bmp.width * scale, y0 + bmp.height * scale)
-                    drawSpriteBitmap(canvas, bmp, src, dst, sp.flipH)
-                }
-                else -> {
-                    val info = assets.archive.bitmaps[sp.memberNum] ?: continue
-                    val bmp = assets.getBitmap(sp.memberNum, sp.transparentBg) ?: continue
-                    val x0 = stageRect.left + (sp.locH - info.regX) * scale
-                    val y0 = stageRect.top + (sp.locV - info.regY) * scale
-                    src.set(0, 0, bmp.width, bmp.height)
-                    dst.set(x0, y0, x0 + bmp.width * scale, y0 + bmp.height * scale)
-                    drawSpriteBitmap(canvas, bmp, src, dst, sp.flipH)
-                }
-            }
+            val texture = assets.textures.get(sp) ?: continue
+            val bmp = texture.image
+            val w = sp.overrideWidth.takeIf { it > 0 } ?: texture.width
+            val h = sp.overrideHeight.takeIf { it > 0 } ?: texture.height
+            val regX = if (sp.isEmbeddedGif) w / 2f else texture.regX.toFloat()
+            val regY = if (sp.isEmbeddedGif) h / 2f else texture.regY.toFloat()
+            val x0 = stageRect.left + (sp.locH - regX) * scale
+            val y0 = stageRect.top + (sp.locV - regY) * scale
+            src.set(0, 0, bmp.width, bmp.height)
+            dst.set(x0, y0, x0 + w * scale, y0 + h * scale)
+            spritePaint.isFilterBitmap = options.picture.filter(options.hdTextures,
+                dst.width().toDouble(), dst.height().toDouble(), bmp.width, bmp.height)
+            drawSpriteBitmap(canvas, bmp, src, dst, sp.flipH)
         }
         spritePaint.alpha = 255
 

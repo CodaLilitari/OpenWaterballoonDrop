@@ -3,12 +3,15 @@ package com.openwbd3.desktop
 import com.openwbd3.core.dcr.GameVariant
 import com.openwbd3.core.dcr.SyntheticDcrBuilder
 import com.openwbd3.core.game.GameScreen
+import com.openwbd3.core.media.Enhancements
+import com.openwbd3.core.media.Picture
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.awt.BorderLayout
+import java.awt.Container
 import java.awt.GraphicsEnvironment
 import java.awt.Robot
 import java.awt.event.InputEvent
@@ -16,6 +19,8 @@ import java.awt.event.KeyEvent.*
 import java.nio.file.Files
 import java.util.concurrent.FutureTask
 import javax.swing.JButton
+import javax.swing.JCheckBox
+import javax.swing.JComboBox
 import javax.swing.JDialog
 import javax.swing.JOptionPane
 import javax.swing.SwingUtilities
@@ -124,6 +129,28 @@ class WindowTest {
                 val tick = edt { engine.ticks }
                 Thread.sleep(165)
                 assertEquals(tick, edt { engine.ticks })
+                if (game == GameVariant.WBD1) {
+                    tap(VK_F8)
+                    waitFor("HD panel") {
+                        val dialog = app.window.ownedWindows.filterIsInstance<JDialog>()
+                            .singleOrNull { it.isShowing && it.isFocused && it.title == "Picture & sound" } ?: return@waitFor false
+                        val controls = dialog.contentPane.components.filterIsInstance<Container>().flatMap { it.components.toList() }
+                        val boxes = controls.filterIsInstance<JCheckBox>()
+                        assertEquals(2, boxes.size)
+                        boxes.forEach { it.doClick(0) }
+                        controls.filterIsInstance<JComboBox<*>>().single().selectedIndex = Picture.SMOOTH.ordinal
+                        controls.filterIsInstance<JButton>().single { it.text == "Apply" }.doClick(0)
+                        true
+                    }
+                    waitFor("HD panel to close") { app.window.ownedWindows.none { it.isShowing } }
+                    val selected = Enhancements(true, Picture.SMOOTH, true)
+                    assertEquals(selected, edt { library.enhancements })
+                    assertEquals(selected, Library(temp.root.toPath()).enhancements)
+                    // Bare Xvfb has no window manager to return focus after closing a modal.
+                    edt { app.window.requestFocus() }
+                    waitFor("keyboard focus after HD settings") { app.window.isFocused }
+                    assertTrue(edt { app.current === ui && ui.paused && engine.ticks == tick })
+                }
                 tap(VK_R)
                 waitFor("retry") { !ui.paused && engine.ticks > tick }
                 assertEquals(origin, edt { engine.bomberH })

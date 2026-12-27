@@ -107,6 +107,8 @@ object SyntheticDcrBuilder {
         variant: GameVariant = GameVariant.WBD3,
         hasActivityDatabase: Boolean = true,
         stereo: Boolean = false,
+        mpegFrames: ByteArray? = null,
+        separateSoundCast: Boolean = false,
     ): ByteArray {
         val director5 = variant == GameVariant.WBD1
         val version: Short = when (variant) {
@@ -148,7 +150,7 @@ object SyntheticDcrBuilder {
         val stxt = ByteBuffer.allocate(12 + dbTxt.size).order(ByteOrder.BIG_ENDIAN)
             .putInt(12).putInt(dbTxt.size).putInt(0).put(dbTxt).array()
 
-        val swa = ByteArray(40) + byteArrayOf(0xFF.toByte(), 0xF3.toByte(), 0x40, 0xC4.toByte(), 0, 1, 2, 3)
+        val swa = ByteArray(40) + (mpegFrames ?: byteArrayOf(0xFF.toByte(), 0xF3.toByte(), 0x40, 0xC4.toByte(), 0, 1, 2, 3))
 
         val drcf = ByteArray(if (director5) 80 else 84).also {
             val bb = ByteBuffer.wrap(it).order(ByteOrder.BIG_ENDIAN)
@@ -182,6 +184,22 @@ object SyntheticDcrBuilder {
         addMember(13, 12, "Lbl", rtSpec, listOf("RTE1" to (23 to rte1), "RTE2" to (24 to rte2)))
         addMember(14, 3, if (hasActivityDatabase) "Main Activity DB" else "Notes", ByteArray(0), listOf("STXT" to (25 to stxt)))
         addMember(15, 6, "Splat2.AIF", ByteArray(0), listOf("snd " to (26 to if (director5) macSound(stereo) else swa)))
+        if (separateSoundCast) {
+            // Drop 4 keeps its sounds in a second cast. Include an unreferenced clip and an empty slot.
+            casIds[5] = 0
+            val secondary = ByteBuffer.allocate(16).order(ByteOrder.BIG_ENDIAN)
+                .putInt(15).putInt(16).putInt(17).putInt(18).array()
+            chunks.add(Quad(105, "CAS*", secondary, 0))
+            keyRecs.add(Triple(100, 1024, "CAS*"))
+            keyRecs.add(Triple(105, 2048, "CAS*"))
+            for ((id, bytes) in listOf(16 to swa, 17 to ByteArray(0), 18 to ByteArray(0))) {
+                val rid = id + 11
+                val label = if (id == 18) "Splat2.AIF" else ""
+                chunks.add(Quad(id, "CASt", makeCast(6, label, ByteArray(0)), 0))
+                keyRecs.add(Triple(rid, id, "snd "))
+                chunks.add(Quad(rid, "snd ", bytes, if (id == 18) 0 else 1))
+            }
+        }
 
         if (includeGameplaySprites) {
             var nextCast = 200

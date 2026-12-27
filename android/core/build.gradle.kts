@@ -13,5 +13,6 @@ kotlin {
 }
 
 dependencies {
+    implementation("javazoom:jlayer:1.0.1")
     testImplementation("junit:junit:4.13.2")
 }

@@ -15,11 +15,14 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
+import io
 import json
 import os
 import re
 import struct
 import sys
+import wave
+import zipfile
 import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -199,6 +202,10 @@ class SoundInfo:
     comp_size: int
     uncomp_size: int
     cast_lib: int = 1
+
+    @property
+    def is_placeholder(self) -> bool:
+        return self.uncomp_size == 0 and (self.comp_type == 0 or self.comp_size == 0)
 
 
 @dataclass
@@ -472,7 +479,7 @@ class DcrArchive:
                         uncomp_size=ent.uncomp_size,
                         cast_lib=cast_lib,
                     )
-                    if name:
+                    if name and not self.sounds[skey].is_placeholder:
                         self.sound_name_to_key[name.lower()] = skey
                 continue
 
@@ -934,6 +941,93 @@ def identify(data: bytes) -> dict:
     }
 
 
+def hd_catalog(arc: DcrArchive) -> dict:
+    """Names and native geometry only. Secondary cast libraries use the player's full sound key."""
+    textures = {}
+    for kind, members in (("bitmap", arc.bitmaps), ("label", arc.richtexts), ("gif", arc.embedded_gifs)):
+        for key, info in sorted(members.items()):
+            w, h = struct.unpack_from("<HH", info, 6) if kind == "gif" else (info.width, info.height)
+            if w > 0 and h > 0:
+                item = dict(name=arc.member_names.get(key, ""), kind=kind, width=w, height=h)
+                if kind == "bitmap":
+                    item.update(reg_x=info.reg_x, reg_y=info.reg_y)
+                textures[f"textures/{key}.png"] = item
+    sounds = {f"sounds/{key}.wav": dict(name=spec.name, cast=spec.cast_lib, member=spec.member_num)
+              for key, spec in sorted(arc.sounds.items()) if not spec.is_placeholder}
+    return {"movie.sha256": arc.sha256, "textures": textures, "sounds": sounds}
+
+
+def make_hd_pack(arc: DcrArchive, folder: Path, output: Path) -> int:
+    """Bundle only numbered user replacements. The player checks actual decodes and sample counts."""
+    catalog = hd_catalog(arc)
+    files = {}
+    pixels = 0
+    total = 0
+    if output.exists():
+        raise FileExistsError(f"Choose a new ZIP filename. {output} already exists.")
+    for kind in ("textures", "sounds"):
+        source = folder / kind
+        if not source.exists():
+            continue
+        if not source.is_dir() or source.resolve().parent != folder.resolve() or source.is_symlink():
+            raise ValueError(f"Expected a local {kind} folder")
+        for path in sorted(source.iterdir()):
+            if path.is_symlink() or not path.is_file() or path.resolve().parent != source.resolve():
+                raise ValueError(f"Expected a regular file in {kind}")
+            name = f"{kind}/{path.name}"
+            key = name.removesuffix("-opaque.png") + ".png" if name.endswith("-opaque.png") else name
+            spec = catalog[kind].get(key)
+            if not spec or (key != name and spec["kind"] != "bitmap"):
+                raise ValueError(f"Unknown replacement {name}. Check hd-catalog for this movie.")
+            size = path.stat().st_size
+            total += size
+            if not 0 < size <= 8 * 1024**2 or total > 24 * 1024**2 or len(files) >= 1023:
+                raise ValueError(f"Pack size or entry limit exceeded at {name}")
+            with path.open("rb") as stream:
+                data = stream.read(size + 1)
+            if len(data) != size:
+                raise ValueError(f"Source changed during packing at {name}")
+            if kind == "textures":
+                if not data.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR") or len(data) < 45:
+                    raise ValueError(f"Invalid PNG header in {name}")
+                w, h = struct.unpack_from(">II", data, 16)
+                pixels += w * h
+                if (max(w, h) > 4096 or w * h > 4194304 or pixels > 67108864 or
+                        not any((w, h) == (s * spec["width"], s * spec["height"]) for s in (2, 3, 4))):
+                    raise ValueError(f"Invalid HD texture dimensions for {name}")
+            else:
+                try:
+                    with wave.open(io.BytesIO(data), "rb") as wav:
+                        channels = wav.getnchannels()
+                        frames = wav.getnframes()
+                        valid = (size <= 4 * 1024**2 + 65536 and struct.unpack_from("<I", data, 4)[0] == size - 8
+                                 and wav.getframerate() == 48000 and wav.getsampwidth() == 2 and channels in (1, 2)
+                                 and 0 < frames * channels * 2 <= 4 * 1024**2
+                                 and len(wav.readframes(frames)) == frames * channels * 2)
+                except (EOFError, wave.Error, struct.error):
+                    valid = False
+                if not valid:
+                    raise ValueError(f"Expected a 48 kHz 16-bit PCM WAV for {name}")
+            files[name] = data
+    if not files:
+        raise ValueError("Add numbered artwork to textures/ or 48 kHz WAVs to sounds/ first.")
+    marker = folder / "movie.sha256"
+    if marker.is_symlink() or (marker.exists() and (not marker.is_file() or marker.stat().st_size > 68 or
+                                                   marker.read_bytes().strip() != arc.sha256.encode("ascii"))):
+        raise ValueError("The existing marker belongs to a different movie.")
+    # ZipInfo fixes timestamps, so packaging the same files twice yields the same archive.
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as pack:
+        pack.writestr(zipfile.ZipInfo("movie.sha256"), arc.sha256)
+        for name, data in files.items():
+            pack.writestr(zipfile.ZipInfo(name), data, compress_type=zipfile.ZIP_DEFLATED)
+    if buffer.tell() > 24 * 1024**2:
+        raise ValueError("Compressed pack exceeds 24 MiB.")
+    with output.open("xb") as stream:
+        stream.write(buffer.getbuffer())
+    return len(files)
+
+
 def cmd_inspect(dcr_path: str) -> int:
     arc = DcrArchive.from_file(dcr_path)
     activities, levels = arc.parse_activity_db()
@@ -998,6 +1092,8 @@ def cmd_verify(dcr_path: str) -> int:
 
     snd_ok = 0
     for skey in sorted(arc.sounds):
+        if arc.sounds[skey].is_placeholder:
+            continue
         fmt, audio = arc.extract_sound_audio(skey)
         if fmt == "mp3":
             if len(audio) < 4 or audio[0] != 0xFF or (audio[1] & 0xE0) != 0xE0:
@@ -1050,6 +1146,8 @@ def cmd_extract(dcr_path: str, out_dir: str, render_frames: bool = False) -> int
         (out / "gifs" / f"{mnum:03d}.gif").write_bytes(gbytes)
 
     for skey, info in sorted(arc.sounds.items()):
+        if info.is_placeholder:
+            continue
         fmt, audio = arc.extract_sound_audio(skey)
         safe = re.sub(r"[^a-zA-Z0-9._-]+", "_", info.name).strip("_") or "sound"
         (out / "sounds" / f"{info.member_num:03d}_{safe}.{fmt}").write_bytes(audio)
@@ -1075,6 +1173,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_id.add_argument("dcr")
     p_ins = sub.add_parser("inspect", help="Print a JSON summary of a Waterballoon Drop .dcr file")
     p_ins.add_argument("dcr")
+    p_cat = sub.add_parser("hd-catalog", help="List replacement names and native dimensions as JSON")
+    p_cat.add_argument("dcr")
+    p_pack = sub.add_parser("hd-pack", help="Build a new optional ZIP from your textures/ and sounds/ folders")
+    p_pack.add_argument("dcr")
+    p_pack.add_argument("folder", type=Path)
+    p_pack.add_argument("output", type=Path)
     p_ver = sub.add_parser("verify", help="Verify hash and decode bitmaps, text, WAV and MP3 sounds")
     p_ver.add_argument("dcr")
     p_ext = sub.add_parser("extract", help="Extract decoded PNGs, GIFs, WAVs and MP3s outside Git")
@@ -1088,6 +1192,16 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 0
     if args.cmd == "inspect":
         return cmd_inspect(args.dcr)
+    if args.cmd == "hd-catalog":
+        print(json.dumps(hd_catalog(DcrArchive.from_file(args.dcr)), indent=2))
+        return 0
+    if args.cmd == "hd-pack":
+        try:
+            count = make_hd_pack(DcrArchive.from_file(args.dcr), args.folder, args.output)
+        except (OSError, ValueError) as e:
+            parser.error(str(e))
+        print(f"Packed {count} replacements in {args.output}")
+        return 0
     if args.cmd == "verify":
         return cmd_verify(args.dcr)
     if args.cmd == "extract":

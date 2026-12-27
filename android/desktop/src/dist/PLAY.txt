@@ -26,9 +26,15 @@ Keep it in place. If you move it, use Ctrl+O to remember its new location.
   R                Retry while paused
   G                Return to the library. Esc resumes the current game.
   M                Mute or unmute
+  F8               Picture and sound options (HD button)
   F11              Toggle full screen
 
-Scores, sound preference, and game paths stay on this computer in
+For a smoother picture try HD textures and Smooth. Choose Integer for
+whole-pixel zoom. HD sound prepares 48 kHz effects from your game file.
+Use Save sound ZIP to take those effects to Android. See docs/enhancements.md
+for custom artwork and audio. All enhancements are optional.
+
+Scores, settings, game paths and pack paths stay on this computer in
 .openwaterballoondrop/library.properties under your home folder.
 
 Project and source code

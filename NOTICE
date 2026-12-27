@@ -10,7 +10,8 @@ OpenWaterballoonDrop is developed by Andrei Kiralv with AI collaborators, credit
   (android/app), including the original 1997 game integration
 
   Coda (Codex, OpenAI): desktop interface and packaging, Android interface
-  improvements, shared engine corrections, project documentation and tests
+  improvements, shared engine corrections, optional HD rendering and audio,
+  project documentation and tests
 
 Open-source reference tools consulted offline while documenting the Macromedia
 Director 6 file format. None of their code is included in this repository:

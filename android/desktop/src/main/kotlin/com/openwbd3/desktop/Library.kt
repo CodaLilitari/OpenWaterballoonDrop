@@ -5,6 +5,8 @@ import com.openwbd3.core.game.HighScoreEntry
 import com.openwbd3.core.game.Wbd3Engine
 import com.openwbd3.core.game.openMovie
 import com.openwbd3.core.game.readMovie
+import com.openwbd3.core.media.Enhancements
+import com.openwbd3.core.media.Picture
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -22,6 +24,12 @@ internal class Library(private val directory: Path) {
 
     fun path(game: GameVariant): Path? = data.getProperty(game.id)?.let { Path.of(it) }
     val muted get() = data.getProperty("muted").toBoolean()
+    val enhancements get() = Enhancements(
+        data.getProperty("hdTextures").toBoolean(),
+        Picture.parse(data.getProperty("picture")),
+        data.getProperty("hdSound").toBoolean(),
+    )
+    fun packPath(movieHash: String): Path? = data.getProperty("pack.$movieHash")?.let { Path.of(it) }
     val last get() = data.getProperty("last")
     fun scores(game: GameVariant) = (0..9).mapNotNull { i ->
         val name = data.getProperty("${game.id}.name.$i") ?: return@mapNotNull null
@@ -35,6 +43,14 @@ internal class Library(private val directory: Path) {
     }
 
     fun setMuted(value: Boolean) = update { setProperty("muted", value.toString()) }
+
+    fun saveEnhancements(movieHash: String, options: Enhancements, pack: Path?) = update {
+        setProperty("hdTextures", options.hdTextures.toString())
+        setProperty("picture", options.picture.name)
+        setProperty("hdSound", options.hdSound.toString())
+        if (pack == null) remove("pack.$movieHash")
+        else setProperty("pack.$movieHash", pack.toAbsolutePath().normalize().toString())
+    }
 
     fun saveScores(game: GameVariant, scores: List<HighScoreEntry>) = update {
         for (i in 0..9) {

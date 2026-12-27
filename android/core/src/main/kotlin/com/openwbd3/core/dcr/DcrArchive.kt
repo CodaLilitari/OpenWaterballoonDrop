@@ -61,7 +61,10 @@ data class SoundInfo(
     val compSize: Int,
     val uncompSize: Int,
     val castLib: Int = 1,
-)
+) {
+    // Even an empty zlib resource has a header and trailer. SWA uses its stored stream size.
+    val isPlaceholder get() = uncompSize == 0 && (compType == 0 || compSize == 0)
+}
 
 data class ScoreSprite(
     val channel: Int,
@@ -529,7 +532,7 @@ class DcrArchive(private val data: ByteArray) {
                 val ent = _entries[sndRid] ?: continue
                 val key = if (primary) mnum else (castLib * 100_000 + mnum)
                 _sounds[key] = SoundInfo(key, mnum, name, sndRid, ent.compType, ent.compSize, ent.uncompSize, castLib)
-                if (name.isNotEmpty()) _soundNameToKey[name.lowercase()] = key
+                if (name.isNotEmpty() && !_sounds.getValue(key).isPlaceholder) _soundNameToKey[name.lowercase()] = key
                 continue
             }
 
@@ -786,7 +789,7 @@ class DcrArchive(private val data: ByteArray) {
             WIN_SYS_PAL_HEX.substring(i * 6, i * 6 + 6).toInt(16)
         }
 
-        private fun wrapPcmAsWav(pcm: ByteArray, sampleRate: Int, channels: Int, bitsPerSample: Int): ByteArray {
+        internal fun wrapPcmAsWav(pcm: ByteArray, sampleRate: Int, channels: Int, bitsPerSample: Int): ByteArray {
             val byteRate = sampleRate * channels * (bitsPerSample / 8)
             val blockAlign = channels * (bitsPerSample / 8)
             val bb = ByteBuffer.allocate(44 + pcm.size).order(ByteOrder.LITTLE_ENDIAN)

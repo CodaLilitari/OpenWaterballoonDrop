@@ -5,6 +5,7 @@ import com.openwbd3.core.dcr.ExtractedSound
 import com.openwbd3.core.dcr.GameVariant
 import com.openwbd3.core.dcr.SyntheticDcrBuilder
 import com.openwbd3.core.game.SoundId
+import com.openwbd3.core.media.EnhancedEffects
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -106,6 +107,10 @@ class DesktopSoundsTest {
             val archive = DcrArchive(file.readBytes())
             assertTrue("$name does not match a retail archive", archive.sha256 in DcrArchive.KNOWN_RETAIL_HASHES)
             assertEquals(name.removeSuffix("_DCR"), archive.detectGameVariant().name)
+            val effects = EnhancedEffects.prepare(archive)
+            val active = archive.sounds.values.count { !it.isPlaceholder }
+            assertEquals("$name HD effects skipped", 0, effects.skipped)
+            assertEquals("$name HD effects", active, effects.count)
             val keys = SoundId.values().mapNotNull { archive.soundKeyByName(it.castName) }.distinct()
             assertTrue("$name has no mapped effects", keys.isNotEmpty())
             for (key in keys) {

@@ -13,6 +13,10 @@ import com.openwbd3.core.dcr.SyntheticDcrBuilder
 import com.openwbd3.core.game.GameScreen
 import com.openwbd3.core.game.HighScoreEntry
 import com.openwbd3.core.game.Wbd3Engine
+import com.openwbd3.core.game.RenderSprite
+import com.openwbd3.core.media.Enhancements
+import com.openwbd3.core.media.MediaState
+import com.openwbd3.core.media.Picture
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -44,6 +48,35 @@ class AndroidUiTest {
             } finally {
                 event.recycle()
             }
+        }
+    }
+
+    @Test
+    fun integerPictureUsesTheDrawnStageForTapsAndKeepsTextureSizeSeparate() {
+        val context = RuntimeEnvironment.getApplication()
+        val movie = DcrArchive(SyntheticDcrBuilder.build(true, variant = GameVariant.WBD1))
+        val player = Wbd3Engine(movie)
+        val assets = DcrAndroidAssets(context, movie)
+        try {
+            val settings = AppSettings(context).apply {
+                enhancements = Enhancements(true, Picture.INTEGER, true)
+                muted = true
+            }
+            assets.configure(MediaState.classic.change(movie, settings.enhancements))
+            val art = checkNotNull(assets.textures.get(RenderSprite(2, 10, 10, true)))
+            assertEquals(2, art.width)
+            assertEquals(4, art.image.width)
+            val view = Wbd3GameView(context, player, assets, settings, {}, {}, {}, {})
+            view.layoutForTest()
+            assertEquals(GameScreen.START, player.screen)
+            view.tap(157f, 32f) // old fractional start button location is now in the gutter
+            assertEquals(GameScreen.START, player.screen)
+            view.tap(238f, 88f) // 384 × 264 centered at (208,68), plus the button center
+            assertEquals(GameScreen.PLAYING, player.screen)
+            assertEquals(0, player.ticks)
+            assertEquals(1, assets.media.effects?.count)
+        } finally {
+            assets.release()
         }
     }
 

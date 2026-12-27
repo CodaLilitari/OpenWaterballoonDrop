@@ -1,9 +1,23 @@
 package com.openwbd3.app
 
 import android.content.Context
+import com.openwbd3.core.media.Enhancements
+import com.openwbd3.core.media.Picture
 
 class AppSettings(context: Context) {
     private val prefs = context.getSharedPreferences("openwbd3_settings", Context.MODE_PRIVATE)
+
+    var enhancements: Enhancements
+        get() = Enhancements(
+            prefs.getBoolean("hd_textures", false),
+            Picture.parse(prefs.getString("picture", null)),
+            prefs.getBoolean("hd_sound", false),
+        )
+        set(value) = prefs.edit()
+            .putBoolean("hd_textures", value.hdTextures)
+            .putString("picture", value.picture.name)
+            .putBoolean("hd_sound", value.hdSound)
+            .apply()
 
     var dragMode: Boolean
         get() = prefs.getBoolean(KEY_DRAG_MODE, false)

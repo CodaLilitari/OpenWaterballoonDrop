@@ -10,7 +10,6 @@ val decoderSource by configurations.creating
 dependencies {
     decoderSource("javazoom:jlayer:1.0.1:sources") { isTransitive = false }
     implementation(project(":core"))
-    implementation("javazoom:jlayer:1.0.1")
     testImplementation(testFixtures(project(":core")))
     testImplementation("junit:junit:4.13.2")
 }
@@ -22,7 +21,7 @@ application {
     applicationDistribution.from(rootDir.parentFile) {
         include(
             "LICENSE", "LICENSE-ADDENDUM.md", "NOTICE", "README.md", "CHANGELOG.md",
-            "docs/formats.md", "docs/mechanics.md", "docs/porting-analysis.md", "docs/first-game.md",
+            "docs/formats.md", "docs/mechanics.md", "docs/porting-analysis.md", "docs/first-game.md", "docs/enhancements.md",
             "docs/android.png", "docs/desktop.png", "docs/screenshots/*.png", "data/known-files.json",
         )
     }

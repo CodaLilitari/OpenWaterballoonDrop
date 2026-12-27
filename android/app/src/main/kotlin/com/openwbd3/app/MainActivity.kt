@@ -20,6 +20,8 @@ import com.openwbd3.core.game.GameScreen
 import com.openwbd3.core.game.Wbd3Engine
 import com.openwbd3.core.game.openMovie
 import com.openwbd3.core.game.readMovie
+import com.openwbd3.core.media.Enhancements
+import com.openwbd3.core.media.MediaState
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -32,6 +34,8 @@ class MainActivity : Activity() {
     private val loader = Executors.newSingleThreadExecutor()
     private var progress: AlertDialog? = null
     private var libraryError: String? = null
+    private val packs by lazy { HdPacks(filesDir) }
+    private var pendingPack: Enhancements? = null
 
     private fun dcrFileFor(variant: GameVariant): File = File(filesDir, "${variant.id}.dcr")
 
@@ -122,6 +126,17 @@ class MainActivity : Activity() {
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_PICK_PACK) {
+            val next = pendingPack ?: return
+            pendingPack = null
+            val uri = data?.data
+            if (resultCode != RESULT_OK || uri == null) showHdDialog(next)
+            else updateMedia(reopen = true) { archive, _ ->
+                val input = contentResolver.openInputStream(uri) ?: error("Could not open that ZIP.")
+                input.use { packs.install(it, archive, next) }
+            }
+            return
+        }
         if (requestCode != REQ_PICK_DCR) return
         val uri = data?.data
         if (resultCode == RESULT_OK && uri != null) loadGame(uri = uri) else resumeGame()
@@ -182,8 +197,14 @@ class MainActivity : Activity() {
     }
 
     private fun prepareGame(next: Wbd3Engine, toSave: ByteArray?) {
+        var packWarning = false
         val media = try {
-            DcrAndroidAssets(applicationContext, next.archive)
+            val pack = try { packs.load(next.archive) } catch (_: Exception) {
+                packWarning = true
+                null
+            }
+            val initial = MediaState.classic.change(next.archive, settings.enhancements, pack)
+            DcrAndroidAssets(applicationContext, next.archive).apply { configure(initial) }
         } catch (e: Exception) {
             runOnUiThread { loadFailed(e, next.gameVariant) }
             return
@@ -193,6 +214,7 @@ class MainActivity : Activity() {
                 media.release()
                 return@runOnUiThread
             }
+            if (packWarning) Toast.makeText(this, "Unable to load the HD pack. Using built-in art and sound.", Toast.LENGTH_LONG).show()
             val view = try {
                 Wbd3GameView(
                     this, next, media, settings,
@@ -294,6 +316,7 @@ class MainActivity : Activity() {
                 resumeGame()
             })
             add("Controls & sound" to ::showSettingsDialog)
+            add("HD picture & sound" to { showHdDialog() })
             add("Switch or import a game" to ::showGameLibraryDialog)
             if (!inGame) add("High scores" to {
                 game.openHighScores()
@@ -346,6 +369,7 @@ class MainActivity : Activity() {
         val dialog = builder.setTitle("Controls & sound")
             .setAdapter(adapter, null)
             .setNeutralButton(R.string.credits) { _, _ -> showCreditsDialog() }
+            .setNegativeButton("HD") { _, _ -> showHdDialog() }
             .setPositiveButton("Done") { _, _ -> resumeGame() }
             .setOnCancelListener { resumeGame() }
             .show()
@@ -366,8 +390,62 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun showHdDialog(initial: Enhancements = settings.enhancements) {
+        val media = assets?.media ?: return
+        gameView?.paused = true
+        showHdOptions(media, initial,
+            applyChanges = { next -> updateMedia { archive, old -> old.change(archive, next) } },
+            importZip = ::pickPack,
+            detach = { next ->
+                updateMedia(reopen = true) { archive, old ->
+                    old.change(archive, next, null).also { packs.detach(archive) }
+                }
+            },
+            cancel = ::resumeGame,
+        )
+    }
+
+    @Suppress("DEPRECATION")
+    private fun pickPack(options: Enhancements) {
+        pendingPack = options
+        try {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+            }, REQ_PICK_PACK)
+        } catch (_: ActivityNotFoundException) {
+            pendingPack = null
+            Toast.makeText(this, "No Android document picker available.", Toast.LENGTH_LONG).show()
+            showHdDialog(options)
+        }
+    }
+
+    private fun updateMedia(reopen: Boolean = false, prepare: (DcrArchive, MediaState) -> MediaState) {
+        val current = assets ?: return
+        if (progress != null) return
+        val before = current.media
+        progress = AlertDialog.Builder(this).setMessage("Preparing media…").setCancelable(false).show()
+        loader.execute {
+            val result = runCatching { prepare(current.archive, before) }
+            runOnUiThread {
+                if (isDestroyed || isFinishing || current !== assets) return@runOnUiThread
+                progress?.dismiss()
+                progress = null
+                val next = result.getOrElse {
+                    Toast.makeText(this, "Could not apply changes. ${it.message.orEmpty().take(150)}", Toast.LENGTH_LONG).show()
+                    showHdDialog()
+                    return@runOnUiThread
+                }
+                current.configure(next)
+                settings.enhancements = next.options
+                gameView?.applySettings()
+                if (reopen) showHdDialog() else resumeGame()
+            }
+        }
+    }
+
     private fun showCreditsDialog() {
-        val notices = listOf("NOTICE", "LICENSE-ADDENDUM.md", "JetBrains.txt", "LICENSE")
+        val notices = listOf("NOTICE", "LICENSE-ADDENDUM.md", "JetBrains.txt", "LICENSE", "JLayer.txt", "LGPL-2.txt")
             .joinToString("\n\n") { name ->
                 resources.assets.open("legal/$name").bufferedReader().use { it.readText().trim() }
             }
@@ -403,5 +481,6 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQ_PICK_DCR = 3001
+        private const val REQ_PICK_PACK = 3002
     }
 }

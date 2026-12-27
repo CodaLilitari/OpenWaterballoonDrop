@@ -8,6 +8,10 @@ import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import com.openwbd3.core.dcr.GameVariant
+import com.openwbd3.core.dcr.DcrArchive
+import com.openwbd3.core.media.Enhancements
+import com.openwbd3.core.media.HdPack
+import com.openwbd3.core.media.Picture
 import com.openwbd3.core.dcr.SyntheticDcrBuilder
 import com.openwbd3.core.game.HighScoreEntry
 import org.junit.Assert.*
@@ -97,6 +101,72 @@ class LibraryImportTest {
         click(AlertDialog.BUTTON_POSITIVE)
         assertFalse(game.paused)
         assertSame(game, content.getChildAt(0))
+    }
+
+    @Test
+    @Config(sdk = [24, 34])
+    fun hdChoicesAndValidatedZipKeepTheSessionAndOriginalMovie() = withPlayer { app, slot ->
+        app.picking(original)
+        app.awaitPlay()
+        val content = app.findViewById<ViewGroup>(android.R.id.content)
+        val view = content.getChildAt(0) as Wbd3GameView
+        val archive = DcrArchive(original)
+        val saved = HdPacks(app.filesDir)
+        val pack = File(app.cacheDir, "new-sounds.zip")
+        pack.outputStream().use { assertEquals(1, HdPack.exportSounds(archive, it)) }
+        val good = pack.readBytes()
+        fun latest() = ShadowAlertDialog.getLatestAlertDialog()
+        fun click(index: Int) {
+            val list = latest().listView
+            list.performItemClick(list.getChildAt(index), index, list.getItemIdAtPosition(index))
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        fun button(which: Int) {
+            assertTrue(latest().getButton(which).performClick())
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        fun hd() {
+            app.onBackPressed()
+            val list = latest().listView
+            click((0 until list.count).first { list.getItemAtPosition(it) == "HD picture & sound" })
+            assertTrue(view.paused)
+        }
+        fun selectPack() {
+            button(AlertDialog.BUTTON_NEUTRAL)
+            val picker = shadowOf(app).nextStartedActivityForResult
+            assertEquals(Intent.ACTION_OPEN_DOCUMENT, picker.intent.action)
+            shadowOf(app).receiveResult(picker.intent, Activity.RESULT_OK, Intent().setData(Uri.fromFile(pack)))
+            await { latest().isShowing && latest().getButton(AlertDialog.BUTTON_NEUTRAL)?.text == "Import ZIP" }
+        }
+        hd()
+        click(0)
+        click(1)
+        button(AlertDialog.BUTTON_POSITIVE)
+        await { !view.paused }
+        assertEquals(Enhancements(true, Picture.SMOOTH, false), AppSettings(app).enhancements)
+        hd()
+        selectPack()
+        assertEquals(1, saved.load(archive)?.soundCount)
+        assertEquals(Enhancements(true, Picture.SMOOTH, true), AppSettings(app).enhancements)
+        assertTrue(view.paused)
+        pack.writeBytes(ByteArray(19))
+        selectPack()
+        assertEquals(1, saved.load(archive)?.soundCount)
+        assertSame(view, content.getChildAt(0))
+        pack.writeBytes(good)
+        button(AlertDialog.BUTTON_NEGATIVE)
+        await { latest().isShowing && latest().getButton(AlertDialog.BUTTON_NEUTRAL)?.text == "Import ZIP" }
+        assertNull(saved.load(archive))
+        assertArrayEquals(good, pack.readBytes())
+        click(0)
+        click(1)
+        click(1)
+        click(2)
+        button(AlertDialog.BUTTON_POSITIVE)
+        await { !view.paused }
+        assertEquals(Enhancements(), AppSettings(app).enhancements)
+        assertArrayEquals(original, slot.readBytes())
+        assertSame(view, content.getChildAt(0))
     }
 
     @Test

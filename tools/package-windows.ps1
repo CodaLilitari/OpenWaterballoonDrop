@@ -72,7 +72,7 @@ foreach ($file in $docs) {
 }
 # Ship the reference material from the distribution, without copying unrelated files.
 foreach ($file in 'docs\desktop.png', 'docs\android.png', 'docs\first-game.md', 'docs\formats.md',
-    'docs\mechanics.md', 'docs\porting-analysis.md', 'data\known-files.json') {
+    'docs\mechanics.md', 'docs\porting-analysis.md', 'docs\enhancements.md', 'data\known-files.json') {
     $dest = Join-Path $image $file
     [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dest)) | Out-Null
     Copy-Item -LiteralPath (Join-Path $source $file) -Destination $dest

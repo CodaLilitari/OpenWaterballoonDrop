@@ -3,10 +3,8 @@ package com.openwbd3.desktop
 import com.openwbd3.core.dcr.DcrArchive
 import com.openwbd3.core.dcr.ExtractedSound
 import com.openwbd3.core.game.SoundId
-import javazoom.jl.decoder.Bitstream
-import javazoom.jl.decoder.Decoder
-import javazoom.jl.decoder.SampleBuffer
-import java.io.ByteArrayOutputStream
+import com.openwbd3.core.media.EnhancedEffects
+import com.openwbd3.core.media.Pcm
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -15,15 +13,15 @@ import javax.sound.sampled.AudioSystem
 import javax.sound.sampled.Clip
 
 private const val MAX_VOICES = 6
-private const val MAX_PCM_BYTES = 1 shl 20
 
 /** Decoding, opening lines and releasing the mixer all happen off the UI thread. */
 class DesktopSounds internal constructor(
     private val load: (SoundId) -> SoundSample?,
     private val acquire: () -> Clip,
 ) : AutoCloseable {
-    constructor(archive: DcrArchive) : this(
-        { id -> archive.soundKeyByName(id.castName)?.let { decodeEffect(archive.extractSoundAudio(it)) } },
+    constructor(archive: DcrArchive, enhanced: EnhancedEffects? = null) : this(
+        { id -> enhanced?.get(id)?.forMixer()
+            ?: archive.soundKeyByName(id.castName)?.let { decodeEffect(archive.extractSoundAudio(it)) } },
         { AudioSystem.getClip() },
     )
 
@@ -105,51 +103,6 @@ class DesktopSounds internal constructor(
 
 internal class SoundSample(val format: AudioFormat, val bytes: ByteArray)
 
-internal fun decodeEffect(audio: ExtractedSound): SoundSample? = when (audio.format) {
-    "wav" -> decodeWave(audio.bytes)
-    "mp3" -> decodeMp3(audio.bytes)
-    else -> null
-}
+private fun Pcm.forMixer() = SoundSample(AudioFormat(rate.toFloat(), 16, channels, true, false), bytes)
 
-/** Normalize the Director 5 effect to the signed little-endian format used by the mixer. */
-private fun decodeWave(bytes: ByteArray): SoundSample? {
-    AudioSystem.getAudioInputStream(bytes.inputStream()).use { stream ->
-        val f = stream.format
-        if (f.channels !in 1..2 || stream.frameLength !in 1L..(MAX_PCM_BYTES / (2 * f.channels)).toLong()) return null
-        val unsigned = f.encoding == AudioFormat.Encoding.PCM_UNSIGNED && f.sampleSizeInBits == 8
-        val signed = f.encoding == AudioFormat.Encoding.PCM_SIGNED && f.sampleSizeInBits == 16 && !f.isBigEndian
-        if ((!unsigned && !signed) || f.frameSize != f.channels * (f.sampleSizeInBits / 8)) return null
-        val size = stream.frameLength.toInt() * f.frameSize
-        val raw = stream.readNBytes(size)
-        if (raw.size != size) return null
-        if (signed) return SoundSample(f, raw)
-        val pcm = ByteArray(raw.size * 2)
-        for (i in raw.indices) pcm[i * 2 + 1] = (raw[i].toInt() xor 0x80).toByte()
-        return SoundSample(AudioFormat(f.sampleRate, 16, f.channels, true, false), pcm)
-    }
-}
-
-/** JLayer returns interleaved signed 16-bit samples. Respect the stream's rate and channel count. */
-private fun decodeMp3(mp3: ByteArray): SoundSample? {
-    val stream = Bitstream(mp3.inputStream())
-    val decoder = Decoder()
-    val pcm = ByteArrayOutputStream()
-    var format: AudioFormat? = null
-    try {
-        while (true) {
-            val header = stream.readFrame() ?: break
-            val frame = decoder.decodeFrame(header, stream) as SampleBuffer
-            if (format == null) format = AudioFormat(frame.sampleFrequency.toFloat(), 16, frame.channelCount, true, false)
-            if (pcm.size() + frame.bufferLength * 2 > MAX_PCM_BYTES) return null
-            for (i in 0 until frame.bufferLength) {
-                val sample = frame.buffer[i].toInt()
-                pcm.write(sample)
-                pcm.write(sample ushr 8)
-            }
-            stream.closeFrame()
-        }
-    } finally {
-        stream.close()
-    }
-    return format?.let { SoundSample(it, pcm.toByteArray()) }
-}
+internal fun decodeEffect(audio: ExtractedSound): SoundSample? = Pcm.decode(audio)?.forMixer()
