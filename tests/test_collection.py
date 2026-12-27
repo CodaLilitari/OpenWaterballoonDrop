@@ -1,4 +1,4 @@
-"""Keep the tracker entries, game catalog and public downloads in sync."""
+"""Keep the tracker entries, game catalog, screenshots and downloads in sync."""
 
 import base64
 import json
@@ -32,6 +32,17 @@ class CollectionTest(unittest.TestCase):
                 self.assertIn(game["filename"], row["notes"])
                 for link in row["links"]:
                     self.assertTrue(link["url"].startswith(URL + "/"))
+
+    def test_readme_gallery_matches_the_shipped_screenshots(self):
+        text = (ROOT / "README.md").read_text(encoding="utf-8")
+        images = re.findall(r"!\[([^\]]*)\]\((docs/screenshots/[^)]+)\)", text)
+        self.assertTrue(images, "README screenshot gallery is missing")
+        files = (ROOT / "docs/screenshots").glob("*.png")
+        self.assertEqual({path for _, path in images}, {p.relative_to(ROOT).as_posix() for p in files})
+        for alt, path in images:
+            with self.subTest(image=path):
+                self.assertTrue(alt.strip(), "Describe the screen for readers using assistive technology")
+                self.assertTrue((ROOT / path).read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
 
     def test_player_downloads_match_android_version_and_release_notes(self):
         build = (ROOT / "android/app/build.gradle.kts").read_text(encoding="utf-8")

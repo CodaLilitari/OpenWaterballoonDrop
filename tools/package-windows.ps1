@@ -77,6 +77,11 @@ foreach ($file in 'docs\desktop.png', 'docs\android.png', 'docs\first-game.md', 
     [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dest)) | Out-Null
     Copy-Item -LiteralPath (Join-Path $source $file) -Destination $dest
 }
+$screenshots = Join-Path $image 'docs\screenshots'
+[IO.Directory]::CreateDirectory($screenshots) | Out-Null
+foreach ($shot in Get-ChildItem -LiteralPath (Join-Path $source 'docs\screenshots') -File -Filter '*.png') {
+    Copy-Item -LiteralPath $shot.FullName -Destination $screenshots
+}
 $notices = Join-Path $image 'third-party'
 [IO.Directory]::CreateDirectory($notices) | Out-Null
 foreach ($file in 'JLayer.txt', 'LGPL-2.txt', 'JetBrains.txt') {

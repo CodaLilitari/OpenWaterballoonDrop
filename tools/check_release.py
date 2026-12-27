@@ -34,7 +34,11 @@ def check_package(path):
         check_entries(archive, path.name)
 
         def compare(member, source):
-            if archive.read(member).replace(b"\r\n", b"\n") != source.read_bytes().replace(b"\r\n", b"\n"):
+            shipped, expected = archive.read(member), source.read_bytes()
+            if source.suffix != ".png":
+                shipped = shipped.replace(b"\r\n", b"\n")
+                expected = expected.replace(b"\r\n", b"\n")
+            if shipped != expected:
                 raise ValueError(f"Stale {member} in {path.name}")
 
         if android:
@@ -47,6 +51,8 @@ def check_package(path):
             for item in (*NOTICES, "README.md", "CHANGELOG.md", "docs/desktop.png", "docs/android.png",
                          "data/known-files.json"):
                 compare(prefix + item, ROOT / item)
+            for screenshot in (ROOT / "docs/screenshots").glob("*.png"):
+                compare(prefix + screenshot.relative_to(ROOT).as_posix(), screenshot)
             for item in ("JLayer.txt", "LGPL-2.txt", "JetBrains.txt"):
                 compare(prefix + "third-party/" + item, THIRD_PARTY / item)
             lib = "app/" if windows else "lib/"

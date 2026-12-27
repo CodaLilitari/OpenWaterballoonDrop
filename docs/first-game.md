@@ -2,7 +2,7 @@
 
 **Choose Drop 1 and import your copy of `3DJROOF.dcr`.** This 1997 Shockwave game starts on its title screen. Tap Play or press Space to start. Down or S stops horizontal movement. On Android the corresponding button reads **STOP**. Both edges of this roof are safe.
 
-Vespera added support for this Director 5 movie to [v0.3.0](https://github.com/CodaLilitari/OpenWaterballoonDrop/releases/tag/v0.3.0). Version 0.4.0 brings the same five levels to desktop. The [format notes](formats.md) describe the score, system palette and Macintosh sound effects. [Gameplay notes](mechanics.md) describe the targets and timing.
+Vespera added support for this Director 5 movie in [v0.3.0](https://github.com/CodaLilitari/OpenWaterballoonDrop/tree/v0.3.0). Version 0.4.0 brings the same five levels to desktop. The [format notes](formats.md) describe the score, system palette and Macintosh sound effects. [Gameplay notes](mechanics.md) describe the targets and timing.
 
 ## Evidence
 

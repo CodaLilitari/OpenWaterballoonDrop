@@ -11,11 +11,14 @@
 - Reset the round clock and restore the level's starting score on retry. Stop drag movement at the pointer, show all ten scores and explain the fourth game's bonus threshold.
 - Check all four campaigns, Director 5 frame changes, palette and audio, Android imports and desktop controls using synthetic fixtures. Report missing retail checks as skipped and rerun when a configured movie changes.
 
-## 0.3.0
+## 0.3.0 — 26 December 2026 · [Source](https://github.com/CodaLilitari/OpenWaterballoonDrop/tree/v0.3.0)
 
 - Vespera added the original [1997 game](docs/first-game.md), a four-game Android library, Director 5 support and a manifest for each classic game.
-- See the [published Android release](https://github.com/CodaLilitari/OpenWaterballoonDrop/releases/tag/v0.3.0).
 
-## Earlier versions
+## 0.2.1 — 24 December 2026 · [Source](https://github.com/CodaLilitari/OpenWaterballoonDrop/tree/v0.2.1)
 
-See the [release history](https://github.com/CodaLilitari/OpenWaterballoonDrop/releases).
+- Android opened the three-game library at launch and added a dedicated **Games** button.
+
+## 0.2.0 — 24 December 2026 · [Source](https://github.com/CodaLilitari/OpenWaterballoonDrop/tree/v0.2.0)
+
+- Drops 2 and 4 joined Drop 3 on Android. Players could switch games, pause a round and adjust haptics.

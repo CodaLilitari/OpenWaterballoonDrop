@@ -23,7 +23,7 @@ application {
         include(
             "LICENSE", "LICENSE-ADDENDUM.md", "NOTICE", "README.md", "CHANGELOG.md",
             "docs/formats.md", "docs/mechanics.md", "docs/porting-analysis.md", "docs/first-game.md",
-            "docs/android.png", "docs/desktop.png", "data/known-files.json",
+            "docs/android.png", "docs/desktop.png", "docs/screenshots/*.png", "data/known-files.json",
         )
     }
 }

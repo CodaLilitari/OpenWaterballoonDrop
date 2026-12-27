@@ -2,9 +2,27 @@
 
 **Four rooftops, one launcher.** Play 3D Joe’s Waterballoon Drop games offline on Android or desktop, from the original 1997 *3D Joe Game* through Drop 4. Bring your own Shockwave Director `.dcr` file for any one game. Each game keeps its own top ten on your device.
 
-[Download 0.4.0](https://github.com/CodaLilitari/OpenWaterballoonDrop/releases/tag/v0.4.0) · [Pick a game](#pick-a-game) · [PC controls](#desktop-controls) · [Android controls](#android-controls) · [Build from source](#build-and-test) · [Changes](CHANGELOG.md)
+[Download 0.4.0](https://github.com/CodaLilitari/OpenWaterballoonDrop/releases/tag/v0.4.0) · [Screenshots](#screenshots) · [Pick a game](#pick-a-game) · [PC controls](#desktop-controls) · [Android controls](#android-controls) · [Build from source](#build-and-test)
 
-![Desktop player with four numbered balloon buttons and the corresponding Director filenames](docs/desktop.png)
+## Screenshots
+
+| Desktop | Android |
+| :---: | :---: |
+| ![Desktop library with all four games ready, Drop 2 marked last played and a Resume button](docs/screenshots/desktop-resume.png) | ![Compact Android library with two rows of Play and Import buttons](docs/screenshots/android-compact.png) |
+| Press **Esc** to resume the open game. | Tap **Play** to start or **Import** to add a game. |
+| ![Drop 2 top ten with player names and scores in the desktop player](docs/screenshots/desktop-scores.png) | ![Android Controls and sound menu with Rooftop drag selected, plus button size, opacity, haptics and sound](docs/screenshots/android-controls.png) |
+| Each game keeps its own local top ten. | In **OPTS**, tap **Movement** to switch between the pad and rooftop drag. |
+
+These screenshots use test files and sample scores. We captured the desktop screens in the 0.4.0 player and rendered the Android screens with Robolectric.
+
+<details>
+<summary>First launch, before importing a game</summary>
+
+![Desktop library showing the four expected Director filenames](docs/desktop.png)
+
+![Android library showing an Import button for each game](docs/android.png)
+
+</details>
 
 ## Download and play
 
@@ -17,7 +35,7 @@
 
 **Keep your Android high scores.** Both APKs above are debug-signed. Android can reject an update from a different signing key even when the app ID is unchanged. Keep your current installation and use Preview if that happens. The standard app retains `com.openwbd3.app`. Preview uses `com.openwbd3.app.preview` and has independent files, settings and scores.
 
-[SHA-256 checksums](https://github.com/CodaLilitari/OpenWaterballoonDrop/releases/download/v0.4.0/SHA256SUMS.txt) · [All releases](https://github.com/CodaLilitari/OpenWaterballoonDrop/releases) · [Testing and limitations](#what-the-tests-cover)
+[SHA-256 checksums](https://github.com/CodaLilitari/OpenWaterballoonDrop/releases/download/v0.4.0/SHA256SUMS.txt) · [Version history](CHANGELOG.md) · [Testing and limitations](#what-the-tests-cover)
 
 ## Pick a game
 
@@ -50,8 +68,6 @@ Press **1–4** on the library screen to choose a game. Drag a file onto the win
 Leaving the game window pauses a running round. Opening another game ends that session. Returning through **Resume** keeps the current round. Retrying restores the score at the start of the level.
 
 ## Android controls
-
-![Android library rendered with Robolectric at 800 by 400](docs/android.png)
 
 Use the arrows to move, tap **RUN** to toggle sprint, and tap **DROP** to throw. Hold **STOP** to brake in Drop 1. Hold **DUCK** in games 3 and 4. Drop 2 has neither action. Switch **PAD** to **DRAG** to steer with one finger on the rooftop while your other thumb drops. The gold action also advances menu screens.
 
