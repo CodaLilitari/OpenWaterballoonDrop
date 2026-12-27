@@ -2,11 +2,11 @@
 
 **Four rooftops, one launcher.** Play 3D Joe’s Waterballoon Drop games offline on Android or desktop, from the original 1997 *3D Joe Game* through Drop 4. Bring your own Shockwave Director `.dcr` file for any one game. Each game keeps its own top ten on your device.
 
-[First-time setup](#first-time-setup) · [Download 0.4.0](https://github.com/CodaLilitari/OpenWaterballoonDrop/releases/tag/v0.4.0) · [Screenshots](#screenshots) · [Pick a game](#pick-a-game) · [HD options](#hd-picture-and-sound) · [PC controls](#desktop-controls) · [Android controls](#android-controls) · [Build from source](#build-and-test)
+[First-time setup](#first-time-setup) · [Download 0.5.0](https://github.com/CodaLilitari/OpenWaterballoonDrop/releases/tag/v0.5.0) · [Screenshots](#screenshots) · [Pick a game](#pick-a-game) · [HD options](#hd-picture-and-sound) · [PC controls](#desktop-controls) · [Android controls](#android-controls) · [Build from source](#build-and-test)
 
 ## First-time setup
 
-**The HD setup is on `main`.** Use a [current CI build](https://github.com/CodaLilitari/OpenWaterballoonDrop/actions/workflows/ci.yml?query=branch%3Amain) or [build from source](#build-and-test). The [0.4.0 downloads](#download-and-play) still use the original launcher.
+**New in 0.5.0** · [Download a player](#download-and-play) for desktop or Android. Every build includes all four HD recipes. If you played a game in 0.4.0, open its original file again to see the setup choices.
 
 1. Drag **one original `.dcr`** into the desktop window, press **Ctrl+O**, or tap **Import** on Android. [Find your game's filename](#pick-a-game).
 2. Check the game number and **Original verified**. Choose **Build HD & play** for 2× textures, Smooth scaling and 48 kHz audio, or **Play Classic** for the original picture and sound.
@@ -42,14 +42,14 @@ These screenshots use test files and sample scores. We captured the desktop scre
 
 | Platform | Download | Start playing |
 | --- | --- | --- |
-| Windows x64 | [Portable Windows ZIP](https://github.com/CodaLilitari/OpenWaterballoonDrop/releases/download/v0.4.0/OpenWaterballoonDrop-Windows.zip) | Extract the **whole** ZIP and run `OpenWaterballoonDrop.exe`. The Java runtime is included. |
-| Linux, macOS or Windows | [Java desktop ZIP](https://github.com/CodaLilitari/OpenWaterballoonDrop/releases/download/v0.4.0/OpenWaterballoonDrop-desktop.zip) | Install a graphical Java 17+ runtime. Extract and run `bin/OpenWaterballoonDrop` or `bin\OpenWaterballoonDrop.bat` on Windows. |
-| Android 7.0+ · new install | [Standard APK](https://github.com/CodaLilitari/OpenWaterballoonDrop/releases/download/v0.4.0/OpenWaterballoonDrop-debug.apk) | Install, tap **Import** and select a game file. |
-| Android 7.0+ · existing install | [Preview APK](https://github.com/CodaLilitari/OpenWaterballoonDrop/releases/download/v0.4.0/OpenWaterballoonDrop-preview.apk) | Install alongside your current app. Import your file into Preview to play with a separate library. |
+| Windows x64 | [Portable Windows ZIP](https://github.com/CodaLilitari/OpenWaterballoonDrop/releases/download/v0.5.0/OpenWaterballoonDrop-Windows.zip) | Extract the **whole** ZIP and run `OpenWaterballoonDrop.exe`. The Java runtime is included. |
+| Linux, macOS or Windows | [Java desktop ZIP](https://github.com/CodaLilitari/OpenWaterballoonDrop/releases/download/v0.5.0/OpenWaterballoonDrop-desktop.zip) | Install a graphical Java 17+ runtime. Extract and run `bin/OpenWaterballoonDrop` or `bin\OpenWaterballoonDrop.bat` on Windows. |
+| Android 7.0+ · new install | [Standard APK](https://github.com/CodaLilitari/OpenWaterballoonDrop/releases/download/v0.5.0/OpenWaterballoonDrop-debug.apk) | Install, tap **Import** and select a game file. |
+| Android 7.0+ · existing install | [Preview APK](https://github.com/CodaLilitari/OpenWaterballoonDrop/releases/download/v0.5.0/OpenWaterballoonDrop-preview.apk) | Install alongside your current app. Import your file into Preview to play with a separate library. |
 
-**Keep your Android high scores.** Both APKs above are debug-signed. Android can reject an update from a different signing key even when the app ID is unchanged. Keep your current installation and use Preview if that happens. The standard app retains `com.openwbd3.app`. Preview uses `com.openwbd3.app.preview` and has independent files, settings and scores.
+**Keep your Android high scores.** Both APKs above are debug-signed. Android can reject an update from a different signing key even when the app ID is unchanged. Keep the older installation for its scores and use the other variant if that happens. The standard app retains `com.openwbd3.app`. Preview uses `com.openwbd3.app.preview` and has independent files, settings and scores.
 
-[SHA-256 checksums](https://github.com/CodaLilitari/OpenWaterballoonDrop/releases/download/v0.4.0/SHA256SUMS.txt) · [Version history](CHANGELOG.md) · [Testing and limitations](#what-the-tests-cover)
+[SHA-256 checksums](https://github.com/CodaLilitari/OpenWaterballoonDrop/releases/download/v0.5.0/SHA256SUMS.txt) · [Version history](CHANGELOG.md) · [Testing and limitations](#what-the-tests-cover)
 
 ## Pick a game
 
@@ -66,7 +66,7 @@ The [file catalog](data/known-files.json) lists sizes and SHA-256 fingerprints f
 
 ## HD picture and sound
 
-**Available in current source builds.** The setup choice is saved independently for each verified movie. You can switch back to the original settings any time.
+The player saves your setup choices separately for each verified movie. You can switch back to the original settings any time.
 
 Open a game, then click **HD** or press **F8** on desktop. On Android, use **OPTS → HD** or **Pause → HD picture & sound**. Choose any combination and select **Apply**. You can change the settings mid-round.
 
@@ -153,7 +153,9 @@ cd android
 WBD_WINDOW_TEST=1 WBD_XVFB_TEST=1 xvfb-run -a -s "-screen 0 1280x900x24" ./gradlew -PdesktopOnly :desktop:test
 ```
 
-Optional retail checks run for each supplied `WBD1_DCR`, `WBD2_DCR`, `WBD3_DCR` or `WBD4_DCR` absolute path. Set them before running Python and Gradle. Absent movies skip their checks. The original project reported a physical Android playtest of WBD3 on an earlier build. The 0.4.0 checks use synthetic movies for the four campaigns, Director 5 graphics and PCM sound, Android import and replacement, and desktop input. Robolectric runs import and reopen checks on Android 7 and 14. For this source build, local checks with the four cataloged originals exercised setup and replay in Swing and Android 14 Robolectric. Physical Android hardware and interactive macOS play still need testing.
+Optional retail checks run for each supplied `WBD1_DCR`, `WBD2_DCR`, `WBD3_DCR` or `WBD4_DCR` absolute path. Set them before running Python and Gradle. Absent movies skip their checks. The original project reported a physical Android playtest of WBD3 on an earlier build.
+
+Local checks for 0.5.0 used the four cataloged originals. They exercised setup and replay in Swing and Android 14 Robolectric, including all 26 stages and the bonus round in Drop 4. All 2,320 texture variants matched pixel for pixel between Windows and the Android tests, and all 72 WAVs matched byte for byte. Physical Android hardware and interactive macOS play still need testing for this version.
 
 HD tests check texture alignment, transparency, flips, letterboxing, fractional monitor scaling, audio timing, stereo polarity, full-length Android transfers and pack import, export and rejection. With a supplied retail movie the desktop suite also checks that every nonempty sound converts. Local validation covered all 26 stages including the bonus round, 1,203 image members and 72 sounds. [See the scope of those checks](docs/enhancements.md#what-the-four-recipes-produce).
 

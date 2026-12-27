@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## [0.5.0](https://github.com/CodaLilitari/OpenWaterballoonDrop/releases/tag/v0.5.0) — 27 December 2026
 
 - [Set up one rooftop at a time](README.md#first-time-setup). Verify an original Director movie, save a private copy and extract its images and sounds on desktop or Android. The four HD packs ship as recipes. The player builds the media locally.
 - Choose HD textures, Smooth or Integer picture scaling and 48 kHz audio independently for each verified movie. Choose **Play Classic** to keep the original settings.

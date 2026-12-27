@@ -24,6 +24,14 @@
   ],
   "links": [
     {
+      "label": "Download 0.5.0",
+      "url": "https://github.com/CodaLilitari/OpenWaterballoonDrop/releases/tag/v0.5.0"
+    },
+    {
+      "label": "HD setup and custom packs",
+      "url": "https://github.com/CodaLilitari/OpenWaterballoonDrop/blob/v0.5.0/docs/enhancements.md"
+    },
+    {
       "label": "Project releases",
       "url": "https://github.com/CodaLilitari/OpenWaterballoonDrop/releases"
     },
@@ -36,5 +44,5 @@
       "url": "https://github.com/CodaLilitari/OpenWaterballoonDrop/blob/main/docs/formats.md"
     }
   ],
-  "notes": "Select your own wbd2.dcr (311,453 bytes) in the player. The second game has five levels. All four games share one app. Each works independently with its own file. Version 0.4.0 adds Windows x64 and a Java 17+ desktop player. Interactive macOS play remains unverified."
+  "notes": "Open your own wbd2.dcr (311,453 bytes) in OpenWaterballoonDrop. Play five levels and use both ends of the roof to line up your drops. Version 0.5.0 verifies this movie and extracts the assets offline. Choose Play Classic or build 386 HD texture variants at 2× and 14 sounds at 48 kHz. Only this game's file is needed. The desktop and Android players share the same recipes. Interactive macOS play remains unverified."
 }

@@ -24,6 +24,14 @@
   ],
   "links": [
     {
+      "label": "Download 0.5.0",
+      "url": "https://github.com/CodaLilitari/OpenWaterballoonDrop/releases/tag/v0.5.0"
+    },
+    {
+      "label": "HD setup and custom packs",
+      "url": "https://github.com/CodaLilitari/OpenWaterballoonDrop/blob/v0.5.0/docs/enhancements.md"
+    },
+    {
       "label": "Project releases",
       "url": "https://github.com/CodaLilitari/OpenWaterballoonDrop/releases"
     },
@@ -36,5 +44,5 @@
       "url": "https://github.com/CodaLilitari/OpenWaterballoonDrop/blob/main/docs/formats.md"
     }
   ],
-  "notes": "Select your own 3DJROOF.dcr (295,977 bytes, March 1997) in the player. The first game has five levels with eggs, tomatoes, and seven targets. All four games share one app. Each works independently with its own file. Version 0.4.0 adds Windows x64 and a Java 17+ desktop player. Interactive macOS play remains unverified."
+  "notes": "Open your own 3DJROOF.dcr (295,977 bytes) in OpenWaterballoonDrop. The 1997 game has five levels with eggs, tomatoes and seven targets. Version 0.5.0 verifies this movie and extracts the assets offline. Choose Play Classic or build 285 HD texture variants at 2× and 9 sounds at 48 kHz. HD also softens dithering on the building, awning and sky. Only this game's file is needed. The desktop and Android players share the same recipes. Interactive macOS play remains unverified."
 }

@@ -52,7 +52,7 @@ foreach ($item in Get-ChildItem -LiteralPath $lib -Force) {
 $options = @(
     '--type', 'app-image',
     '--name', $name,
-    '--app-version', '0.4.0',
+    '--app-version', '0.5.0',
     '--vendor', 'Andrei Kiralv',
     '--input', $lib,
     '--dest', $output,

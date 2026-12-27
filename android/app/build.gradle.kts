@@ -25,8 +25,8 @@ android {
         applicationId = "com.openwbd3.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 5
-        versionName = "0.4.0"
+        versionCode = 6
+        versionName = "0.5.0"
     }
 
     buildTypes {
@@ -34,7 +34,7 @@ android {
             initWith(getByName("debug"))
             applicationIdSuffix = ".preview"
         }
-        // A local signing key cannot update either of the published 0.4.0 installs.
+        // Keep a separate install slot for local testing when signing keys differ.
         create("hdPreview") {
             initWith(getByName("debug"))
             applicationIdSuffix = ".hdpreview"

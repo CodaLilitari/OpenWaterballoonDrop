@@ -24,6 +24,14 @@
   ],
   "links": [
     {
+      "label": "Download 0.5.0",
+      "url": "https://github.com/CodaLilitari/OpenWaterballoonDrop/releases/tag/v0.5.0"
+    },
+    {
+      "label": "HD setup and custom packs",
+      "url": "https://github.com/CodaLilitari/OpenWaterballoonDrop/blob/v0.5.0/docs/enhancements.md"
+    },
+    {
       "label": "Project releases",
       "url": "https://github.com/CodaLilitari/OpenWaterballoonDrop/releases"
     },
@@ -36,5 +44,5 @@
       "url": "https://github.com/CodaLilitari/OpenWaterballoonDrop/blob/main/docs/formats.md"
     }
   ],
-  "notes": "Select your own waterballoon3.dcr (495,470 bytes) in the player. An earlier Android build was tested with the ten-level third game on a phone. All four games share one app. Each works independently with its own file. Version 0.4.0 adds Windows x64 and a Java 17+ desktop player. Interactive macOS play remains unverified."
+  "notes": "Open your own waterballoon3.dcr (495,470 bytes) in OpenWaterballoonDrop. Duck under the biplane across ten levels. An earlier Android build was tested on a phone. Version 0.5.0 verifies this movie and extracts the assets offline. Choose Play Classic or build 657 HD texture variants at 2× and 25 sounds at 48 kHz. Only this game's file is needed. The desktop and Android players share the same recipes. Interactive macOS play remains unverified."
 }

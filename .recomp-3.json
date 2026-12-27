@@ -24,6 +24,14 @@
   ],
   "links": [
     {
+      "label": "Download 0.5.0",
+      "url": "https://github.com/CodaLilitari/OpenWaterballoonDrop/releases/tag/v0.5.0"
+    },
+    {
+      "label": "HD setup and custom packs",
+      "url": "https://github.com/CodaLilitari/OpenWaterballoonDrop/blob/v0.5.0/docs/enhancements.md"
+    },
+    {
       "label": "Project releases",
       "url": "https://github.com/CodaLilitari/OpenWaterballoonDrop/releases"
     },
@@ -36,5 +44,5 @@
       "url": "https://github.com/CodaLilitari/OpenWaterballoonDrop/blob/main/docs/formats.md"
     }
   ],
-  "notes": "Select your own wbd4.dcr (1,088,942 bytes) in the player. The fourth game has six levels, including the double-score bonus round. All four games share one app. Each works independently with its own file. Version 0.4.0 adds Windows x64 and a Java 17+ desktop player. Interactive macOS play remains unverified."
+  "notes": "Open your own wbd4.dcr (1,088,942 bytes) in OpenWaterballoonDrop. Score over 5,000 points by the end of level 5 to unlock the sixth, double-score round. Version 0.5.0 verifies this movie and extracts the assets offline. Choose Play Classic or build 992 HD texture variants at 2× and 24 sounds at 48 kHz. Only this game's file is needed. The desktop and Android players share the same recipes. Interactive macOS play remains unverified."
 }

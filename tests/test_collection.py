@@ -58,3 +58,21 @@ class CollectionTest(unittest.TestCase):
                 for shot in ("desktop", "android"):
                     self.assertIn(f"docs/{shot}.png", text)
                     self.assertTrue((ROOT / f"docs/{shot}.png").is_file())
+
+    def test_packaging_and_all_four_tracker_rows_follow_the_release(self):
+        build = (ROOT / "android/app/build.gradle.kts").read_text(encoding="utf-8")
+        version = re.search(r'versionName = "([^"]+)"', build).group(1)
+        windows = (ROOT / "tools/package-windows.ps1").read_text(encoding="utf-8")
+        self.assertIn(f"'--app-version', '{version}'", windows)
+        tag = f"v{version}"
+        changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        self.assertIn(f"## [{version}]({URL}/releases/tag/{tag})", changelog)
+        for path in ROOT.glob(".recomp*.json"):
+            with self.subTest(manifest=path.name):
+                row = json.loads(path.read_text(encoding="utf-8"))
+                self.assertEqual(row["status"], "released")
+                links = {link["url"] for link in row["links"]}
+                self.assertIn(f"{URL}/releases/tag/{tag}", links)
+                self.assertIn(f"{URL}/blob/{tag}/docs/enhancements.md", links)
+                self.assertNotIn("version", row)  # The board reads the release tag itself.
+                self.assertLessEqual(len(row["notes"]), 600)
