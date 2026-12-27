@@ -32,6 +32,8 @@ class RecipeTest(unittest.TestCase):
             self.assertEqual(len(lines), len(fields), "Duplicate recipe key")
             for key in ("bitmap", "rte2", "gif", "sound"):
                 self.assertRegex(fields.pop("count." + key), r"^[0-9]{1,4}$")
+            if game == "wbd1":
+                self.assertEqual(fields.pop("bitmap.dedither"), "254,255,256")
             self.assertEqual(fields, {
                 "game": game, "version": "1", "movie.bytes": str(movie["size_bytes"]),
                 "movie.sha256": movie["sha256"], "bitmap": "edge2x-both-inks", "rte2": "coverage2x",

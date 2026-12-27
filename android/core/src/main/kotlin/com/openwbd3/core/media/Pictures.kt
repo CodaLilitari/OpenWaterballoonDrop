@@ -55,6 +55,9 @@ class TextureBank<T>(
     private var used = 0
     private var enabled = false
     private var pack: HdPack? = null
+    private val dithered by lazy(LazyThreadSafetyMode.NONE) {
+        if (archive.sha256 in DcrArchive.KNOWN_RETAIL_HASHES) HdRecipe.forMovie(archive).dithered else emptySet()
+    }
 
     fun configure(hdTextures: Boolean, pack: HdPack?) {
         val selected = if (hdTextures) pack else null
@@ -86,8 +89,9 @@ class TextureBank<T>(
                 else -> decode(archive.embeddedGifs[id] ?: return null) ?: return null
             }
             // RTE2 is already a coverage mask. Corner reconstruction deforms one-pixel glyphs.
-            if (enabled && source.argb.size <= MAX_PIXELS / 4) upscale2x(source, id in archive.richTexts)
-            else source
+            if (enabled && source.argb.size <= MAX_PIXELS / 4) {
+                upscale2x(source, id in archive.richTexts, id in dithered)
+            } else source
         }
         val value = Texture(upload(pixels), w, h, info?.regX ?: 0, info?.regY ?: 0)
         val count = pixels.argb.size
@@ -107,13 +111,14 @@ class TextureBank<T>(
 }
 
 /** Palette-preserving 2x corner reconstruction. Transparent keys compare as a single color. */
-internal fun upscale2x(source: DecodedImage, coverageMask: Boolean = false): DecodedImage {
+internal fun upscale2x(source: DecodedImage, coverageMask: Boolean = false, dedither: Boolean = false): DecodedImage {
+    val colors = if (dedither && !coverageMask) softenDither(source) else source.argb
     val w = source.width
     val h = source.height
     val stride = 2 * w
     val output = IntArray(stride * 2 * h)
     fun pixel(i: Int): Int {
-        val value = source.argb[i]
+        val value = colors[i]
         return if (value ushr 24 == 0) 0 else value
     }
     for (y in 0 until h) {

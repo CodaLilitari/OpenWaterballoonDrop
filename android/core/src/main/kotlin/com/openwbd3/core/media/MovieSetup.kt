@@ -104,7 +104,7 @@ class MovieSetup(
                     index.append("$id\t${image.width}\t${image.height}\t${texture.regX}\t${texture.regY}\n")
                 }
                 source.entry(name, image.packPng())
-                hd?.entry(name, upscale2x(image, id in archive.richTexts).packPng())
+                hd?.entry(name, upscale2x(image, id in archive.richTexts, id in recipe.dithered).packPng())
             }
             saveImage(true, "textures/$id.png")
             if (id in archive.bitmaps) saveImage(false, "textures/$id-opaque.png")

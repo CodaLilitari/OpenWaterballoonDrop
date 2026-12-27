@@ -24,6 +24,31 @@ class RecipeTest {
         for (recipe in recipes) assertTrue(recipe.textures + recipe.sounds + 1 <= 1024)
     }
 
+    @Test fun ditherReductionPreservesEdgesTransparencyTextAndTheOriginal() {
+        val games = GameVariant.entries.map { HdRecipe.bundled(it) }
+        assertEquals(setOf(254, 255, 256), games.first().dithered)
+        assertTrue(games.drop(1).all { it.dithered.isEmpty() })
+        val black = 0xff000000.toInt()
+        val dots = IntArray(13 * 13) { if (it % 2 == 0) black else -1 }
+        val pixels = dots.copyOf()
+        val image = DecodedImage(13, 13, pixels)
+        val reduced = softenDither(image)
+        assertArrayEquals(dots, image.argb)
+        val center = 6 * 13 + 6
+        assertTrue((reduced[center + 1] and 255) - (reduced[center] and 255) in 1..40)
+        assertArrayEquals(upscale2x(image, coverageMask = true).argb,
+            upscale2x(image, coverageMask = true, dedither = true).argb)
+        pixels[center] = 0x00556eff
+        val masked = softenDither(image)
+        assertEquals(pixels[center], masked[center])
+        assertEquals(pixels[center + 1], masked[center + 1])
+        pixels.fill(-1)
+        for (i in 0 until 13) pixels[6 * 13 + i] = black
+        assertEquals(black, softenDither(image)[center])
+        for (i in pixels.indices) pixels[i] = if (i % 13 < 6) -1 else black
+        assertArrayEquals(pixels, softenDither(image))
+    }
+
     @Test fun correctTitleAndFilenameAreInsufficientForExtraction() {
         for (game in GameVariant.entries) {
             val folder = File(temp.root, game.id)

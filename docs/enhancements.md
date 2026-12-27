@@ -60,7 +60,7 @@ Try **HD textures** with **Smooth** on a phone or a window that changes size. If
 
 ![The same synthetic test frame drawn at different zoom levels](screenshots/hd-calibration.png)
 
-- **HD textures** uses the active pack, or doubles missing artwork on first use. The filter compares neighboring colors to soften stair steps along sprite edges. It recognizes the transparent background as a single color. It preserves the coverage of each letter in Director text masks. The player caches the results and reuses them across frames.
+- **HD textures** uses the active pack, or doubles missing artwork on first use. The filter compares neighboring colors to soften stair steps along sprite edges. It recognizes the transparent background as a single color. It preserves the coverage of each letter in Director text masks. Drop 1’s HD recipe also blends the dense color dots on the awning, building and sky. This pass is limited to those three background members. Characters, lettering and the native extraction bypass it. The player caches the results and reuses them across frames.
 - **Classic** fills the available stage area with nearest-neighbor scaling. With HD textures enabled, a sprite that must shrink gets filtered to avoid dropping thin details.
 - **Smooth** blends neighboring pixels at the final display size. The player draws the score, menus and controls separately. Transparent edges blend against the scene.
 - **Integer** uses whole multiples of the game's original resolution, counting physical pixels on high-DPI desktop displays. It centers the stage and leaves margins. If even 1× is too large, the whole scene scales down to fit.

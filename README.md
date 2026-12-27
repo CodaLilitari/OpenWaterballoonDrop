@@ -72,7 +72,7 @@ Open a game, then click **HD** or press **F8** on desktop. On Android, use **OPT
 
 | Setting | What changes |
 | --- | --- |
-| **HD textures** | Rebuild sprite edges at 2× from your movie, with separate handling for text. Optionally supply your own 2×, 3× or 4× PNGs. |
+| **HD textures** | Rebuild sprite edges at 2×, preserve text masks and soften the dithered backgrounds in Drop 1. Optionally supply your own 2×, 3× or 4× PNGs. |
 | **Picture scaling** | **Classic** keeps pixel edges crisp. **Smooth** softens uneven steps at fractional sizes. **Integer** centers the largest whole-pixel zoom that fits. |
 | **HD sound** | Prepare effects and voices locally at 48 kHz, retaining their timing and channel layout. Desktop can also save a portable sound ZIP for Android. |
 

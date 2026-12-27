@@ -13,6 +13,7 @@ class HdRecipe private constructor(val game: GameVariant, private val fields: Pr
     private val masks = fields.getProperty("count.rte2").toInt()
     private val gifs = fields.getProperty("count.gif").toInt()
     val sounds = fields.getProperty("count.sound").toInt()
+    internal val dithered = fields.getProperty("bitmap.dedither")?.split(',')?.map { it.toInt() }?.toSet().orEmpty()
     val images = bitmaps + masks + gifs
     val textures = images + bitmaps // transparent and opaque ink for each bitmap
     internal val folder = "${game.id}-v$version-$hash"
@@ -34,7 +35,8 @@ class HdRecipe private constructor(val game: GameVariant, private val fields: Pr
             "This recipe requires the original ${game.defaultFilename}."
         }
         check(archive.bitmaps.size == bitmaps && archive.richTexts.size == masks &&
-            archive.embeddedGifs.size == gifs && archive.sounds.values.count { !it.isPlaceholder } == sounds) {
+            archive.embeddedGifs.size == gifs && archive.sounds.values.count { !it.isPlaceholder } == sounds &&
+            archive.bitmaps.keys.containsAll(dithered)) {
             "The extracted asset counts disagree with the recipe. No pack was saved."
         }
     }

@@ -5,6 +5,7 @@
 - [Set up one rooftop at a time](README.md#first-time-setup). Verify an original Director movie, save a private copy and extract its images and sounds on desktop or Android. The four HD packs ship as recipes. The player builds the media locally.
 - Choose HD textures, Smooth or Integer picture scaling and 48 kHz audio independently for each verified movie. Choose **Play Classic** to keep the original settings.
 - Keep Android movie files and generated packs out of app backup and device transfer. Check packaged players for all four recipes and reject bundled game media before uploading CI builds.
+- Soften palette dithering on the awning, building and sky in Drop 1’s HD mode while preserving sprites and the Classic picture.
 - Change options without restarting a round. Use **F8** or **HD** on desktop, or **OPTS → HD** on Android.
 - Load a [custom ZIP](docs/enhancements.md) for an exact movie edition. Export a complete sound ZIP from desktop, or use the Python catalog and pack commands to assemble your own replacements.
 
