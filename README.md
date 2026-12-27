@@ -2,7 +2,21 @@
 
 **Four rooftops, one launcher.** Play 3D Joe’s Waterballoon Drop games offline on Android or desktop, from the original 1997 *3D Joe Game* through Drop 4. Bring your own Shockwave Director `.dcr` file for any one game. Each game keeps its own top ten on your device.
 
-[Download 0.4.0](https://github.com/CodaLilitari/OpenWaterballoonDrop/releases/tag/v0.4.0) · [Screenshots](#screenshots) · [Pick a game](#pick-a-game) · [HD options](#hd-picture-and-sound) · [PC controls](#desktop-controls) · [Android controls](#android-controls) · [Build from source](#build-and-test)
+[First-time setup](#first-time-setup) · [Download 0.4.0](https://github.com/CodaLilitari/OpenWaterballoonDrop/releases/tag/v0.4.0) · [Screenshots](#screenshots) · [Pick a game](#pick-a-game) · [HD options](#hd-picture-and-sound) · [PC controls](#desktop-controls) · [Android controls](#android-controls) · [Build from source](#build-and-test)
+
+## First-time setup
+
+**The HD setup is on `main`.** Use a [current CI build](https://github.com/CodaLilitari/OpenWaterballoonDrop/actions/workflows/ci.yml?query=branch%3Amain) or [build from source](#build-and-test). The [0.4.0 downloads](#download-and-play) still use the original launcher.
+
+1. Drag **one original `.dcr`** into the desktop window, press **Ctrl+O**, or tap **Import** on Android. [Find your game's filename](#pick-a-game).
+2. Check the game number and **Original verified**. Choose **Build HD & play** for 2× textures, Smooth scaling and 48 kHz audio, or **Play Classic** for the original picture and sound.
+3. Setup saves a local copy, extracts the original assets and prepares your selection offline. Next time, press **Play**. Repeat for any other games you have.
+
+| Desktop setup | Android setup |
+| :---: | :---: |
+| ![Drop 3 setup with the verified movie, image and sound counts, and HD or Classic buttons](docs/screenshots/desktop-setup.png) | ![Drop 1 setup with a verified file and both play choices](docs/screenshots/android-setup.png) |
+
+These are the setup screens rendered in Swing and Robolectric using only recipe metadata. The [four bundled recipes](https://github.com/CodaLilitari/OpenWaterballoonDrop/tree/main/packs/hd) describe what to build. **Your original movie is required** for both setup and play. The player never downloads a game or sends your assets anywhere. [Storage, rebuilding and command-line setup](docs/enhancements.md#one-time-setup).
 
 ## Screenshots
 
@@ -52,7 +66,7 @@ The [file catalog](data/known-files.json) lists sizes and SHA-256 fingerprints f
 
 ## HD picture and sound
 
-**Available in builds from this source tree.** The published 0.4.0 downloads predate these options. All four games start with the original artwork, Classic scaling and original audio.
+**Available in current source builds.** The setup choice is saved independently for each verified movie. You can switch back to the original settings any time.
 
 Open a game, then click **HD** or press **F8** on desktop. On Android, use **OPTS → HD** or **Pause → HD picture & sound**. Choose any combination and select **Apply**. You can change the settings mid-round.
 
@@ -79,7 +93,7 @@ These captures use the source build in Swing and Robolectric with a one-sound te
 
 ## Desktop controls
 
-Press **1–4** on the library screen to choose a game. Drag a file onto the window, press **Ctrl+O**, or pass the movie path as the first command-line argument. Your library remembers the original location. Reopen moved files with **Ctrl+O**. Paths, mute preference and scores live in `.openwaterballoondrop/library.properties` in your home directory.
+Press **1–4** on the library screen to choose a game. Drag a file onto the window, press **Ctrl+O**, or pass the movie path as the first command-line argument. The current build keeps verified imports under `.openwaterballoondrop/games` in your home directory. Settings and scores live in `.openwaterballoondrop/library.properties`. Older 0.4.0 links and alternate editions need the original path until setup finishes. Reopen moved files with **Ctrl+O**.
 
 | Action | Keyboard | Mouse |
 | --- | --- | --- |
@@ -132,16 +146,16 @@ The packaging script requires a fresh output location. The desktop app uses Swin
 
 ### What the tests cover
 
-Tests use synthetic Director files. On Windows, Linux and macOS, CI opens all four in a Swing window, confirms each file prompt and checks the displayed game. On Linux a second test sends keyboard and mouse input. Only enable the input test under a dedicated Xvfb display with a graphical JDK.
+Public tests use synthetic Director files. On Windows, Linux and macOS, CI opens all four in a Swing window, confirms each file prompt and checks the displayed game. On Linux a second test sends keyboard and mouse input. Only enable the input test under a dedicated Xvfb display with a graphical JDK.
 
 ```sh
 cd android
 WBD_WINDOW_TEST=1 WBD_XVFB_TEST=1 xvfb-run -a -s "-screen 0 1280x900x24" ./gradlew -PdesktopOnly :desktop:test
 ```
 
-Optional retail checks run for each supplied `WBD1_DCR`, `WBD2_DCR`, `WBD3_DCR` or `WBD4_DCR` absolute path. Set them before running Python and Gradle. Absent movies skip their checks. The original project reported a physical Android playtest of WBD3 on an earlier build. The 0.4.0 checks use synthetic movies for the four campaigns, Director 5 graphics and PCM sound, Android import and replacement, and desktop input. Robolectric runs import and reopen checks on Android 7 and 14. Physical Android hardware, interactive macOS play and playthroughs with the retail movies still need testing on this version.
+Optional retail checks run for each supplied `WBD1_DCR`, `WBD2_DCR`, `WBD3_DCR` or `WBD4_DCR` absolute path. Set them before running Python and Gradle. Absent movies skip their checks. The original project reported a physical Android playtest of WBD3 on an earlier build. The 0.4.0 checks use synthetic movies for the four campaigns, Director 5 graphics and PCM sound, Android import and replacement, and desktop input. Robolectric runs import and reopen checks on Android 7 and 14. For this source build, local checks with the four cataloged originals exercised setup and replay in Swing and Android 14 Robolectric. Physical Android hardware and interactive macOS play still need testing.
 
-HD tests check texture alignment, transparency, flips, letterboxing, fractional monitor scaling, audio timing, stereo polarity, full-length Android transfers and pack import, export and rejection. With a supplied retail movie the desktop suite also checks that every nonempty sound converts.
+HD tests check texture alignment, transparency, flips, letterboxing, fractional monitor scaling, audio timing, stereo polarity, full-length Android transfers and pack import, export and rejection. With a supplied retail movie the desktop suite also checks that every nonempty sound converts. Local validation covered all 26 stages including the bonus round, 1,203 image members and 72 sounds. [See the scope of those checks](docs/enhancements.md#what-the-four-recipes-produce).
 
 ### Inspect a movie locally
 
@@ -164,7 +178,7 @@ python3 tools/wbd3_dcr.py extract /path/to/wbd4.dcr /tmp/wbd4-extracted --render
 
 - **Andrei Kiralv** — project lead
 - **Vespera (Antigravity, Google DeepMind)** — Director 5, 6 and 7 binary analysis, Python DCR tools, original Kotlin engine and Android ports, and the 1997 game integration
-- **Coda (Codex, OpenAI)** — desktop port and packaging, Android interface refresh, shared engine fixes, optional HD picture and sound, and automated tests
+- **Coda (Codex, OpenAI)** — desktop port and packaging, Android interface refresh, shared engine fixes, the offline setup and HD recipes, and automated tests
 
 [Apache License 2.0](LICENSE) with the [AI Attribution Addendum](LICENSE-ADDENDUM.md). Preserve [NOTICE](NOTICE). This independent project is unaffiliated with 3D Joe, Shockwave.com, Macromedia and Adobe. All trademarks belong to their respective owners.
 

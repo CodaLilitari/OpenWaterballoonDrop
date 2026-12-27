@@ -17,6 +17,7 @@ import java.awt.RenderingHints.*
 import java.awt.geom.Rectangle2D
 import java.awt.image.BufferedImage
 import javax.imageio.ImageIO
+import javax.imageio.stream.MemoryCacheImageInputStream
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -43,9 +44,16 @@ private fun DecodedImage.image() = BufferedImage(width, height, BufferedImage.TY
     setRGB(0, 0, width, height, argb, 0, width)
 }
 
-internal fun decodeImage(data: ByteArray): DecodedImage? = data.inputStream().use { stream ->
-    val image = ImageIO.read(stream) ?: return null
-    DecodedImage(image.width, image.height, image.getRGB(0, 0, image.width, image.height, null, 0, image.width))
+/** Each texture already fits in memory. Avoid creating a temporary file per PNG during validation. */
+internal fun decodeImage(data: ByteArray): DecodedImage? = MemoryCacheImageInputStream(data.inputStream()).use { stream ->
+    val reader = ImageIO.getImageReaders(stream).asSequence().firstOrNull() ?: return null
+    try {
+        reader.setInput(stream, true, true)
+        val image = reader.read(0)
+        DecodedImage(image.width, image.height, image.getRGB(0, 0, image.width, image.height, null, 0, image.width))
+    } finally {
+        reader.dispose()
+    }
 }
 
 internal class Stage(archive: DcrArchive) {

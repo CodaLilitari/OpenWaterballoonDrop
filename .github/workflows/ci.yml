@@ -25,13 +25,21 @@ jobs:
           distribution: temurin
           java-version: "17"
           cache: gradle
-      - name: Test controls in an isolated display and build both targets
+      - name: Test desktop controls in isolation and build all players
         working-directory: android
         run: |
           WBD_WINDOW_TEST=1 WBD_XVFB_TEST=1 xvfb-run -a -s "-screen 0 1280x900x24" ./gradlew \
             :core:test :desktop:test :desktop:distZip :app:testDebugUnitTest \
             :app:testPreviewUnitTest :app:lintDebug :app:lintPreview \
-            :app:assembleDebug :app:assemblePreview --stacktrace
+            :app:testHdPreviewUnitTest :app:lintHdPreview \
+            :app:assembleDebug :app:assemblePreview :app:assembleHdPreview --stacktrace
+      - name: Check embedded recipes and reject local game data
+        run: |
+          python3 tools/check_release.py --packages \
+            android/desktop/build/distributions/OpenWaterballoonDrop-desktop.zip \
+            android/app/build/outputs/apk/debug/app-debug.apk \
+            android/app/build/outputs/apk/preview/app-preview.apk \
+            android/app/build/outputs/apk/hdPreview/app-hdPreview.apk
       - uses: actions/upload-artifact@v7
         with:
           name: desktop-java
@@ -48,6 +56,12 @@ jobs:
         with:
           name: OpenWaterballoonDrop-preview-apk
           path: android/app/build/outputs/apk/preview/app-preview.apk
+          if-no-files-found: error
+          compression-level: 0
+      - uses: actions/upload-artifact@v7
+        with:
+          name: OpenWaterballoonDrop-HD-apk
+          path: android/app/build/outputs/apk/hdPreview/app-hdPreview.apk
           if-no-files-found: error
           compression-level: 0
 
@@ -80,6 +94,10 @@ jobs:
           .\android\gradlew.bat --no-daemon -p android -PdesktopOnly :desktop:test :desktop:installDist
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           .\tools\package-windows.ps1 -Distribution android\desktop\build\install\OpenWaterballoonDrop -OutputDirectory "$env:RUNNER_TEMP\portable"
+      - name: Check the portable Windows ZIP before upload
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: python tools/check_release.py --packages "$env:RUNNER_TEMP\portable\OpenWaterballoonDrop-Windows.zip"
       - uses: actions/upload-artifact@v7
         if: runner.os == 'Windows'
         with:

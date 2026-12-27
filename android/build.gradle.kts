@@ -7,7 +7,6 @@ plugins {
 // Never reuse an asset-free result for a run with local game files.
 subprojects {
     tasks.withType<Test>().configureEach {
-        if (name != "test") return@configureEach
         for (key in listOf("WBD1_DCR", "WBD2_DCR", "WBD3_DCR", "WBD4_DCR")) {
             val path = System.getenv(key)?.takeIf { it.isNotBlank() }
             inputs.property(key, path.orEmpty())

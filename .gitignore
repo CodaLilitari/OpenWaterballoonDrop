@@ -12,6 +12,11 @@
 *.aiff
 extracted/
 local-assets/
+.openwaterballoondrop/
+*.zip
+originals/
+textures/
+sounds/
 dist/
 !android/desktop/src/dist/
 

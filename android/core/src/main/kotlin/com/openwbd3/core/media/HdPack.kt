@@ -37,20 +37,19 @@ class HdPack private constructor(
 
         /** Make a portable 48 kHz pack from the local movie, including unreferenced sound members. */
         fun exportSounds(archive: DcrArchive, output: OutputStream): Int {
+            ZipOutputStream(output).use { zip ->
+                zip.entry("movie.sha256", archive.sha256.toByteArray(Charsets.US_ASCII))
+                return writeSounds(archive, zip)
+            }
+        }
+
+        internal fun writeSounds(archive: DcrArchive, zip: ZipOutputStream): Int {
             val effects = EnhancedEffects.prepare(archive)
             require(effects.count > 0) { "No supported sound clips in this movie." }
             require(effects.skipped == 0) { "Could not convert ${effects.skipped} clips. No partial pack saved." }
-            ZipOutputStream(output).use { zip ->
-                fun entry(name: String, bytes: ByteArray) {
-                    zip.putNextEntry(ZipEntry(name).apply { time = 0L })
-                    zip.write(bytes)
-                    zip.closeEntry()
-                }
-                entry("movie.sha256", archive.sha256.toByteArray(Charsets.US_ASCII))
-                for (key in archive.sounds.keys.sorted()) {
-                    val pcm = effects.byKey(key) ?: continue
-                    entry("sounds/$key.wav", DcrArchive.wrapPcmAsWav(pcm.bytes, pcm.rate, pcm.channels, 16))
-                }
+            for (key in archive.sounds.keys.sorted()) {
+                val pcm = effects.byKey(key) ?: continue
+                zip.entry("sounds/$key.wav", DcrArchive.wrapPcmAsWav(pcm.bytes, pcm.rate, pcm.channels, 16))
             }
             return effects.count
         }
@@ -157,4 +156,10 @@ class HdPack private constructor(
             return Size(b.int, b.int)
         }
     }
+}
+
+internal fun ZipOutputStream.entry(name: String, bytes: ByteArray) {
+    putNextEntry(ZipEntry(name).apply { time = 0L })
+    write(bytes)
+    closeEntry()
 }

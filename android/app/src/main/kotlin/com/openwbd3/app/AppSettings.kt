@@ -4,6 +4,8 @@ import android.content.Context
 import com.openwbd3.core.media.Enhancements
 import com.openwbd3.core.media.Picture
 
+internal enum class PackSource { RECIPE, CUSTOM, NONE }
+
 class AppSettings(context: Context) {
     private val prefs = context.getSharedPreferences("openwbd3_settings", Context.MODE_PRIVATE)
 
@@ -18,6 +20,31 @@ class AppSettings(context: Context) {
             .putString("picture", value.picture.name)
             .putBoolean("hd_sound", value.hdSound)
             .apply()
+
+    internal fun optionsFor(hash: String) =
+        if (prefs.contains("picture.$hash")) Enhancements(
+            prefs.getBoolean("hd_textures.$hash", false),
+            Picture.parse(prefs.getString("picture.$hash", null)),
+            prefs.getBoolean("hd_sound.$hash", false),
+        ) else enhancements
+
+    internal fun installedHash(id: String): String? = prefs.getString("verified.$id", null)
+
+    internal fun bindMovie(id: String, verifiedHash: String?) =
+        prefs.edit().putString("verified.$id", verifiedHash).apply()
+
+    internal fun source(hash: String) =
+        PackSource.entries.firstOrNull { it.name == prefs.getString("pack.$hash", null) } ?: PackSource.CUSTOM
+
+    internal fun remember(hash: String, options: Enhancements, source: PackSource) {
+        prefs.edit()
+            .putBoolean("hd_textures.$hash", options.hdTextures)
+            .putString("picture.$hash", options.picture.name)
+            .putBoolean("hd_sound.$hash", options.hdSound)
+            .putString("pack.$hash", source.name)
+            .apply()
+        enhancements = options
+    }
 
     var dragMode: Boolean
         get() = prefs.getBoolean(KEY_DRAG_MODE, false)

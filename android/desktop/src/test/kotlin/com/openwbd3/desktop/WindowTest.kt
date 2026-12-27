@@ -17,6 +17,7 @@ import java.awt.Robot
 import java.awt.event.InputEvent
 import java.awt.event.KeyEvent.*
 import java.nio.file.Files
+import java.nio.file.Path
 import java.util.concurrent.FutureTask
 import javax.swing.JButton
 import javax.swing.JCheckBox
@@ -35,8 +36,8 @@ class WindowTest {
         return task.get()
     }
 
-    private fun waitFor(label: String, check: () -> Boolean) {
-        repeat(300) {
+    private fun waitFor(label: String, attempts: Int = 300, check: () -> Boolean) {
+        repeat(attempts) {
             if (edt(check)) return
             Thread.sleep(25)
         }
@@ -73,6 +74,52 @@ class WindowTest {
                     assertTrue(app.window.title.contains(game.displayName))
                     assertEquals(file, library.path(game))
                 }
+            }
+        } finally {
+            edt { app.window.dispose() }
+        }
+    }
+
+    @Test fun verifiedSetupCanCancelInstallAndReplayWithoutThePicker() {
+        assumeTrue(System.getenv("WBD_WINDOW_TEST") == "1")
+        val movies = GameVariant.entries.mapNotNull { game ->
+            System.getenv("${game.name}_DCR")?.takeIf { it.isNotBlank() }?.let { game to Path.of(it) }
+        }
+        assumeTrue(movies.isNotEmpty())
+        val root = temp.newFolder("private").toPath()
+        val library = Library(root)
+        val app = edt { DesktopApp(library).apply { open(null) } }
+        fun choose(label: String) = edt {
+            val page = app.window.contentPane as SetupPanel
+            page.components.filterIsInstance<JButton>().single { it.text == label }.doClick(0)
+        }
+        try {
+            val input = temp.newFile("renamed.dcr").toPath()
+            for ((game, source) in movies) {
+                val bytes = Files.readAllBytes(source)
+                Files.write(input, bytes)
+                val previous = edt { app.window.contentPane }
+                edt { app.load(input) }
+                waitFor("setup screen") { app.window.contentPane is SetupPanel }
+                choose("Back   Esc")
+                assertSame(previous, edt { app.window.contentPane })
+                assertNull(library.path(game))
+                edt { app.load(input) }
+                waitFor("setup screen") { app.window.contentPane is SetupPanel }
+                // The bytes must stay bound to the verified selection after the review step.
+                Files.write(input, byteArrayOf(1, 2, 3))
+                choose("Build HD & play")
+                waitFor("installed $game", 1800) { app.current?.engine?.gameVariant == game }
+                val path = checkNotNull(Library(root).path(game))
+                assertArrayEquals(bytes, Files.readAllBytes(path))
+                assertTrue(path.startsWith(root))
+                val before = edt { app.current!! }
+                val pack = checkNotNull(library.packPath(before.engine.archive.sha256))
+                val stamp = Files.getLastModifiedTime(pack)
+                edt { app.load(path, game) }
+                waitFor("cached $game", 900) { app.current !== before && app.window.contentPane === app.current }
+                assertEquals(stamp, Files.getLastModifiedTime(pack))
+                assertEquals(game, edt { app.current!!.engine.gameVariant })
             }
         } finally {
             edt { app.window.dispose() }

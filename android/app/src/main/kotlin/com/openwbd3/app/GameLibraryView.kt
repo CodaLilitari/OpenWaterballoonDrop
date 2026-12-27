@@ -169,12 +169,7 @@ internal class GameLibraryView(
         game: GameVariant, ready: Boolean, lastGameId: String?, scores: LocalHighScores,
         compact: Boolean, balloonSize: Int, onPick: (GameVariant?) -> Unit,
     ): View {
-        val ink = when (game) {
-            GameVariant.WBD1 -> Lagoon.mint
-            GameVariant.WBD2 -> Lagoon.cyan
-            GameVariant.WBD3 -> Lagoon.gold
-            GameVariant.WBD4 -> Lagoon.coral
-        }
+        val ink = game.ink()
         val recent = ready && lastGameId == game.id
         val best = scores.load(game.id).firstOrNull()
         val status = when {
@@ -210,7 +205,14 @@ internal class GameLibraryView(
     }
 }
 
-private class Balloon(context: Context, val ink: Int, val number: String) : View(context) {
+internal fun GameVariant.ink() = when (this) {
+    GameVariant.WBD1 -> Lagoon.mint
+    GameVariant.WBD2 -> Lagoon.cyan
+    GameVariant.WBD3 -> Lagoon.gold
+    GameVariant.WBD4 -> Lagoon.coral
+}
+
+internal class Balloon(context: Context, val ink: Int, val number: String) : View(context) {
     private val brush = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Typeface.DEFAULT_BOLD
         textAlign = Paint.Align.CENTER

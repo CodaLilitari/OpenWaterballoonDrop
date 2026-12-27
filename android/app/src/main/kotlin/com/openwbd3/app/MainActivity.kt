@@ -5,6 +5,8 @@ import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.text.InputFilter
@@ -21,7 +23,9 @@ import com.openwbd3.core.game.Wbd3Engine
 import com.openwbd3.core.game.openMovie
 import com.openwbd3.core.game.readMovie
 import com.openwbd3.core.media.Enhancements
+import com.openwbd3.core.media.HdRecipe
 import com.openwbd3.core.media.MediaState
+import com.openwbd3.core.media.SetupMode
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -131,7 +135,7 @@ class MainActivity : Activity() {
             pendingPack = null
             val uri = data?.data
             if (resultCode != RESULT_OK || uri == null) showHdDialog(next)
-            else updateMedia(reopen = true) { archive, _ ->
+            else updateMedia(reopen = true, source = PackSource.CUSTOM) { archive, _ ->
                 val input = contentResolver.openInputStream(uri) ?: error("Could not open that ZIP.")
                 input.use { packs.install(it, archive, next) }
             }
@@ -154,7 +158,7 @@ class MainActivity : Activity() {
                     AtomicFile(dcrFileFor(requireNotNull(saved))).openRead()
                 }
                 val bytes = stream.use(::readMovie)
-                val next = openMovie(bytes, saved)
+                val next = openMovie(bytes, saved, saved?.let { settings.installedHash(it.id) })
                 val variant = next.gameVariant
                 next.setHighScores(highScores.load(variant.id))
                 val target = dcrFileFor(variant)
@@ -163,7 +167,7 @@ class MainActivity : Activity() {
                 if (replacing) {
                     runOnUiThread { confirmReplacement(next, bytes) }
                 } else {
-                    prepareGame(next, if (uri != null && target.length() == 0L) bytes else null)
+                    offerSetup(next, if (uri != null && target.length() == 0L) bytes else null, uri != null)
                 }
             } catch (e: Exception) {
                 runOnUiThread { loadFailed(e, saved) }
@@ -189,21 +193,71 @@ class MainActivity : Activity() {
             .setPositiveButton("Replace") { _, _ ->
                 showLoading()
                 // Keep the exact bytes we checked, even if the provider changes.
-                loader.execute { prepareGame(next, bytes) }
+                loader.execute { offerSetup(next, bytes, imported = true) }
             }
             .setNegativeButton("Keep existing") { _, _ -> progress = null; resumeGame() }
             .setOnCancelListener { progress = null; resumeGame() }
             .show()
     }
 
-    private fun prepareGame(next: Wbd3Engine, toSave: ByteArray?) {
+    private fun offerSetup(next: Wbd3Engine, toSave: ByteArray?, imported: Boolean) {
+        val hash = next.archive.sha256
+        if (hash !in DcrArchive.KNOWN_RETAIL_HASHES || !imported && settings.installedHash(next.gameVariant.id) == hash) {
+            prepareGame(next, toSave)
+            return
+        }
+        val recipe = try {
+            HdRecipe.forMovie(next.archive)
+        } catch (e: Exception) {
+            runOnUiThread { loadFailed(e, next.gameVariant) }
+            return
+        }
+        runOnUiThread {
+            if (isDestroyed || isFinishing) return@runOnUiThread
+            progress?.dismiss()
+            lateinit var sheet: SetupView
+            var started = false
+            sheet = SetupView(this, recipe, { progress?.cancel() }) { mode ->
+                if (started) return@SetupView
+                started = true
+                progress?.setCancelable(false)
+                sheet.report("Preparing ${recipe.game.displayName}", 0)
+                loader.execute {
+                    prepareGame(next, toSave, mode) { phase, pct ->
+                        runOnUiThread { if (!isDestroyed && !isFinishing) sheet.report(phase, pct) }
+                    }
+                }
+            }
+            progress = AlertDialog.Builder(this)
+                .setView(sheet)
+                .setOnCancelListener { progress = null; resumeGame() }
+                .show().also { dialog ->
+                    dialog.window?.apply {
+                        setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+                        val metrics = resources.displayMetrics
+                        setLayout(minOf((650 * metrics.density).toInt(), metrics.widthPixels * 94 / 100),
+                            WindowManager.LayoutParams.WRAP_CONTENT)
+                    }
+                }
+        }
+    }
+
+    private fun prepareGame(
+        next: Wbd3Engine, toSave: ByteArray?, mode: SetupMode? = null,
+        report: (String, Int) -> Unit = { _, _ -> },
+    ) {
         var packWarning = false
         val media = try {
-            val pack = try { packs.load(next.archive) } catch (_: Exception) {
+            val hash = next.archive.sha256
+            val pack = if (mode != null) {
+                packs.setup.build(next.archive, mode, report).pack
+            } else try {
+                packs.load(next.archive, settings.source(hash))
+            } catch (_: Exception) {
                 packWarning = true
                 null
             }
-            val initial = MediaState.classic.change(next.archive, settings.enhancements, pack)
+            val initial = MediaState.classic.change(next.archive, mode?.options ?: settings.optionsFor(hash), pack)
             DcrAndroidAssets(applicationContext, next.archive).apply { configure(initial) }
         } catch (e: Exception) {
             runOnUiThread { loadFailed(e, next.gameVariant) }
@@ -229,12 +283,12 @@ class MainActivity : Activity() {
                 return@runOnUiThread
             }
             if (toSave == null) {
-                startGame(next, media, view)
+                startGame(next, media, view, mode)
             } else {
                 loader.execute {
                     try {
                         saveMovie(next.gameVariant, toSave)
-                        runOnUiThread { startGame(next, media, view) }
+                        runOnUiThread { startGame(next, media, view, mode) }
                     } catch (e: Exception) {
                         media.release()
                         runOnUiThread { loadFailed(e, next.gameVariant) }
@@ -270,7 +324,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun startGame(next: Wbd3Engine, media: DcrAndroidAssets, view: Wbd3GameView) {
+    private fun startGame(next: Wbd3Engine, media: DcrAndroidAssets, view: Wbd3GameView, mode: SetupMode?) {
         if (isDestroyed || isFinishing) {
             media.release()
             return
@@ -280,6 +334,13 @@ class MainActivity : Activity() {
         val previous = assets
         assets = media
         engine = next
+        if (mode != null) {
+            val source = if (mode == SetupMode.HD) PackSource.RECIPE else PackSource.NONE
+            settings.remember(next.archive.sha256, mode.options, source)
+            settings.bindMovie(next.gameVariant.id, next.archive.sha256)
+        } else if (next.archive.sha256 !in DcrArchive.KNOWN_RETAIL_HASHES) {
+            settings.bindMovie(next.gameVariant.id, null)
+        }
         settings.lastGameId = next.gameVariant.id
         gameView = view
         setContentView(view)
@@ -390,15 +451,17 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun showHdDialog(initial: Enhancements = settings.enhancements) {
+    private fun showHdDialog(initial: Enhancements? = null) {
         val media = assets?.media ?: return
         gameView?.paused = true
-        showHdOptions(media, initial,
+        showHdOptions(media, initial ?: media.options,
             applyChanges = { next -> updateMedia { archive, old -> old.change(archive, next) } },
             importZip = ::pickPack,
             detach = { next ->
-                updateMedia(reopen = true) { archive, old ->
-                    old.change(archive, next, null).also { packs.detach(archive) }
+                updateMedia(reopen = true, source = PackSource.NONE) { archive, old ->
+                    old.change(archive, next, null).also {
+                        if (settings.source(archive.sha256) == PackSource.CUSTOM) packs.detach(archive)
+                    }
                 }
             },
             cancel = ::resumeGame,
@@ -420,7 +483,9 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun updateMedia(reopen: Boolean = false, prepare: (DcrArchive, MediaState) -> MediaState) {
+    private fun updateMedia(
+        reopen: Boolean = false, source: PackSource? = null, prepare: (DcrArchive, MediaState) -> MediaState,
+    ) {
         val current = assets ?: return
         if (progress != null) return
         val before = current.media
@@ -437,7 +502,8 @@ class MainActivity : Activity() {
                     return@runOnUiThread
                 }
                 current.configure(next)
-                settings.enhancements = next.options
+                val hash = current.archive.sha256
+                settings.remember(hash, next.options, source ?: settings.source(hash))
                 gameView?.applySettings()
                 if (reopen) showHdDialog() else resumeGame()
             }

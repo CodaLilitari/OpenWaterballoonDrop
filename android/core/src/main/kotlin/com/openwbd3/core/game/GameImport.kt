@@ -21,8 +21,11 @@ fun readMovie(input: InputStream): ByteArray {
 }
 
 /** Check identity and playable data before touching a previous library entry. */
-fun openMovie(bytes: ByteArray, expected: GameVariant? = null): Wbd3Engine {
+fun openMovie(bytes: ByteArray, expected: GameVariant? = null, savedHash: String? = null): Wbd3Engine {
     val archive = DcrArchive(bytes)
+    require(savedHash == null || archive.sha256 == savedHash) {
+        "This library copy has changed. Import your original .dcr again."
+    }
     val engine = Wbd3Engine(archive)
     require(expected == null || expected == engine.gameVariant) { "This file has changed. Import it again." }
     require(engine.levels.isNotEmpty() && engine.stageWidth in 1..2048 && engine.stageHeight in 1..1536) {

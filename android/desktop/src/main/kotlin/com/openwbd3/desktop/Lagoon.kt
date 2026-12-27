@@ -21,12 +21,12 @@ internal fun Graphics2D.smooth() {
     setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
 }
 
-private fun Graphics2D.center(s: String, x: Int, y: Int) {
+internal fun Graphics2D.center(s: String, x: Int, y: Int) {
     drawString(s, x - fontMetrics.stringWidth(s) / 2, y)
 }
 
 /** Original balloon mark, in a square of 100 design units. */
-private fun balloon(g: Graphics2D, x: Double, y: Double, size: Double, ink: Color, number: String = "") {
+internal fun balloon(g: Graphics2D, x: Double, y: Double, size: Double, ink: Color, number: String = "") {
     val a = g.create() as Graphics2D
     a.translate(x, y)
     a.scale(size / 100, size / 100)
@@ -94,8 +94,8 @@ internal class ActionButton(label: String, private val accent: Color? = null, ru
         a.color = if (hasFocus()) Color.WHITE else accent ?: line
         a.stroke = BasicStroke(if (hasFocus()) 3f else 1f)
         a.drawRoundRect(2, 2, width - 5, height - 5, 15, 15)
+        super.paintComponent(a)
         a.dispose()
-        super.paintComponent(g)
     }
 }
 
@@ -148,18 +148,36 @@ private class GameCard(
     }
 }
 
+internal fun GameVariant.ink(): Color = when (this) {
+    GameVariant.WBD1 -> Color(0x70E5AD)
+    GameVariant.WBD2 -> cyan
+    GameVariant.WBD3 -> gold
+    GameVariant.WBD4 -> coral
+}
+
+internal fun skyline(a: Graphics2D, width: Int, height: Int) {
+    for (i in 0..width / 44) {
+        val y = height - 58 - (i * 79 % 120)
+        a.color = Color(0x092843)
+        a.fillRect(i * 44, y, 43, height - y)
+        if (i % 4 == 0) a.fillRect(i * 44 + 15, y - 22, 3, 24)
+        for (k in 0..5) for (j in 0..2) {
+            a.color = if ((i * 7 + j + k * 3) % 11 == 0) Color(0xD4A452) else Color(0x155173)
+            a.fillRect(i * 44 + 6 + j * 12, y + 9 + 14 * k, 6, 7)
+        }
+    }
+    a.color = deep
+    a.fillRect(0, height - 31, width, 31)
+    for (i in 0..width / 30) a.fillOval(i * 30 - 8, height - 38, 45, 20)
+}
+
 /** Keyboard-accessible Swing buttons over a painted city at dusk. */
 internal class Lobby(
     library: Library, resume: (() -> Unit)?, select: (GameVariant?) -> Unit,
 ) : JPanel(null) {
     private val cards = GameVariant.entries.map { game ->
         val ready = library.path(game)?.toFile()?.isFile == true
-        val accent = when (game) {
-            GameVariant.WBD1 -> Color(0x70E5AD)
-            GameVariant.WBD2 -> cyan
-            GameVariant.WBD3 -> gold
-            GameVariant.WBD4 -> coral
-        }
+        val accent = game.ink()
         GameCard(game, accent, ready, ready && library.last == game.id,
             library.scores(game).firstOrNull()?.score) { select(if (ready) game else null) }.also { add(it) }
     }
@@ -190,19 +208,7 @@ internal class Lobby(
         val h = minOf(720, height)
         val top = (height - h) / 2
         val cx = width / 2
-        for (i in 0..width / 44) {
-            val y = height - 58 - (i * 79 % 120)
-            a.color = Color(0x092843)
-            a.fillRect(i * 44, y, 43, height - y)
-            if (i % 4 == 0) a.fillRect(i * 44 + 15, y - 22, 3, 24)
-            for (k in 0..5) for (j in 0..2) {
-                a.color = if ((i * 7 + j + k * 3) % 11 == 0) Color(0xD4A452) else Color(0x155173)
-                a.fillRect(i * 44 + 6 + j * 12, y + 9 + 14 * k, 6, 7)
-            }
-        }
-        a.color = deep
-        a.fillRect(0, height - 31, width, 31)
-        for (i in 0..width / 30) a.fillOval(i * 30 - 8, height - 38, 45, 20)
+        skyline(a, width, height)
         val titleSize = (h / 12).coerceAtMost(width / 15)
         val y = top + h * 16 / 100
         a.font = Font(Font.SANS_SERIF, Font.ITALIC or Font.BOLD, titleSize)
@@ -216,7 +222,7 @@ internal class Lobby(
         a.drawString("Drop", left + a.fontMetrics.stringWidth(s), y)
         a.font = Font(Font.SANS_SERIF, Font.PLAIN, (h / 38).coerceIn(14, 18))
         a.color = mist
-        a.center("Press 1–4 to choose a game or drag your .dcr file here.", cx, top + h * 23 / 100)
+        a.center("Press 1–4 to choose a game or drop your original .dcr here.", cx, top + h * 23 / 100)
         a.dispose()
     }
 }

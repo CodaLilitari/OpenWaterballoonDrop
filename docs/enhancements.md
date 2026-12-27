@@ -2,6 +2,51 @@
 
 Open any game in a build that includes the HD menu. Everything here runs locally. The player reads your original Director movie and leaves it intact.
 
+## One-time setup
+
+Open one of your original Director `.dcr` files from the library. The player identifies the game by its contents, checks its byte length and SHA-256 against the [catalog](../data/known-files.json) and checks the counts against the [bundled recipe](https://github.com/CodaLilitari/OpenWaterballoonDrop/tree/main/packs/hd). A filename alone cannot pass verification. An unrecognized edition may still run through the existing compatibility path, without a verified recipe.
+
+- **Build HD & play** extracts the original media, creates the full texture and sound pack, checks it with the same reader used for custom packs and starts with Smooth scaling.
+- **Play Classic** extracts the original media and starts without a pack, with HD textures and sound turned off. It does not erase previously built files.
+- **Back** returns to the previous screen without installing the selection. Setup uses the bytes that passed verification even if a document provider changes the file while the screen is open.
+
+Both choices work offline. The versioned recipes contain identifiers, expected counts and filter names. They contain no game media, executable scripts, URLs or model weights. Each launch still opens a local copy of the movie for gameplay, timing and the original art and sound. A pack alone cannot start a game.
+
+### What the four recipes produce
+
+| Movie | Original image members | 2× PNGs including both bitmap inks | 48 kHz WAVs |
+| --- | ---: | ---: | ---: |
+| Drop 1 · `3DJROOF.dcr` | 155 | 285 | 9 |
+| Drop 2 · `wbd2.dcr` | 194 | 386 | 14 |
+| Drop 3 · `waterballoon3.dcr` | 354 | 657 | 25 |
+| Drop 4 · `wbd4.dcr` | 500 | 992 | 24 |
+| **Total** | **1,203** | **2,320** | **72** |
+
+Local checks with all four cataloged movies verified the two ink variants, image dimensions and registration, and sound counts, rate, channels and duration. Automated desktop play exercised the 26 stages, including Drop 4's bonus round. The Android 14 checks used Robolectric with native graphics for setup and replay. These checks do not measure subjective sound quality, real phone latency or interactive macOS play.
+
+### Where the files go
+
+Desktop uses `~/.openwaterballoondrop/games/<game>-v1-<sha256>/` by default. Android stores the movie and media in app-private files excluded from backup and device transfer. Keep your own originals safe before removing the app. All four desktop installs together used about 22 MiB in local testing. Leave extra space for temporary files during setup.
+
+- `originals.zip` contains native-size PNGs, original embedded GIFs where present, original MP3 or PCM in WAV, and `registration.tsv` with image sizes and registration points.
+- `hd.zip` contains the 2× PNGs, 48 kHz PCM WAVs and exact movie fingerprint. The ZIP stays private. Only the text recipes belong in source control.
+- The desktop player keeps the matching `.dcr` beside the ZIPs. Android keeps its copy in the existing game slot. Both check the saved movie against the original fingerprint on subsequent launches. If that copy changes, import your original again.
+
+Open the original again with **Ctrl+O** or **Import a .dcr file** to repeat setup, recreate a damaged pack or change the initial selection. A normal launch reuses your saved choice. Choosing HD during setup selects the newly built pack for that game. Importing a custom ZIP later changes the active selection.
+
+### Optional command-line setup
+
+In the extracted Windows player folder, these two commands install Drop 3 into a chosen library, then open that library. Omit `--library` and its path from both commands for the default location.
+
+```powershell
+.\OpenWaterballoonDrop.exe --library "D:\Games\My Rooftops" --setup-hd "D:\Originals\waterballoon3.dcr"
+.\OpenWaterballoonDrop.exe --library "D:\Games\My Rooftops"
+```
+
+On Linux or macOS use `bin/OpenWaterballoonDrop`. In the Java package on Windows use `.\bin\OpenWaterballoonDrop.bat`. Use `--setup-classic` instead of `--setup-hd` for original picture and sound. Run setup once per movie and keep the library outside the checkout.
+
+## Change settings while playing
+
 | Desktop | Android |
 | --- | --- |
 | ![Desktop Picture and sound dialog with both enhancements on and Smooth selected](screenshots/desktop-hd.png) | ![Android HD dialog with texture, scaling and sound controls](screenshots/android-hd.png) |
@@ -11,11 +56,11 @@ The captures use a one-sound test movie in Swing and Robolectric. Your sound cou
 
 ## Pick a picture
 
-Try **HD textures** with **Smooth** on a phone or a window that changes size. If you like sharp pixels, try **Integer**. For the original appearance, turn **HD textures** off and choose **Classic**. Select **Apply**. The options persist across games. Your score, timer and position carry over.
+Try **HD textures** with **Smooth** on a phone or a window that changes size. If you like sharp pixels, try **Integer**. For the original appearance, turn **HD textures** off and choose **Classic**. Select **Apply**. The player remembers your choices for each verified movie. Your score, timer and position carry over.
 
 ![The same synthetic test frame drawn at different zoom levels](screenshots/hd-calibration.png)
 
-- **HD textures** doubles artwork on first use. The filter compares neighboring colors to soften stair steps along sprite edges. It recognizes the transparent background as a single color. It preserves the coverage of each letter in Director text masks. The player caches the results and reuses them across frames.
+- **HD textures** uses the active pack, or doubles missing artwork on first use. The filter compares neighboring colors to soften stair steps along sprite edges. It recognizes the transparent background as a single color. It preserves the coverage of each letter in Director text masks. The player caches the results and reuses them across frames.
 - **Classic** fills the available stage area with nearest-neighbor scaling. With HD textures enabled, a sprite that must shrink gets filtered to avoid dropping thin details.
 - **Smooth** blends neighboring pixels at the final display size. The player draws the score, menus and controls separately. Transparent edges blend against the scene.
 - **Integer** uses whole multiples of the game's original resolution, counting physical pixels on high-DPI desktop displays. It centers the stage and leaves margins. If even 1× is too large, the whole scene scales down to fit.
@@ -24,7 +69,7 @@ All three modes preserve the stage proportions. Replacement art retains the orig
 
 ## Turn on HD sound
 
-**HD sound** prepares all supported, nonempty sound members when you apply it or open a movie. This includes unused clips and Drop 4's separate sound library. The regular mute setting still works. Turn HD sound off to hear the originals.
+**HD sound** reads the prepared clips from the pack and processes any missing nonempty sound members locally. This includes unused clips and Drop 4's separate sound library. The regular mute setting still works. Turn HD sound off to hear the originals.
 
 The player decodes Macintosh PCM and Shockwave Audio MP3. It uses a 64-tap windowed-sinc filter to convert to 48 kHz signed 16-bit PCM. It rounds the clip length to the nearest output frame and preserves mono or stereo. On low-rate material with enough upper-midrange energy, a quiet layer of synthesized harmonics extends the high frequencies. That layer is capped at 5% of the source RMS level. It cannot recover detail lost during recording or compression. There is no neural model, network service or per-clip loudness boost. A shared peak guard applies the same reduction to both channels when needed.
 
@@ -52,7 +97,7 @@ In Windows PowerShell, from the portable Windows folder, use the executable. In 
 
 Each movie edition takes one ZIP. A new import replaces the previous selection for that edition. You can put art, audio or both in the ZIP. Missing entries use the built-in enhancement for each enabled option. Disabling an option keeps the pack available for later.
 
-Desktop remembers the ZIP path. Keep the file in place or choose it again after moving it. Android stores a private copy. **Detach** removes the association on desktop or that private copy on Android. Your source ZIP and original movie stay intact.
+Desktop remembers the ZIP path. Keep the file in place or choose it again after moving it. Android stores a private copy. **Detach** clears the selection. Android also removes its private copy of a custom import. Locally generated packs stay on disk. Your source ZIP and original movie stay intact.
 
 ### Find the filenames
 

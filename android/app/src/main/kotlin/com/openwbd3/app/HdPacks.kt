@@ -3,7 +3,9 @@ package com.openwbd3.app
 import com.openwbd3.core.dcr.DcrArchive
 import com.openwbd3.core.media.Enhancements
 import com.openwbd3.core.media.HdPack
+import com.openwbd3.core.media.HdRecipe
 import com.openwbd3.core.media.MediaState
+import com.openwbd3.core.media.MovieSetup
 import com.openwbd3.core.media.withPack
 import java.io.File
 import java.io.InputStream
@@ -12,8 +14,18 @@ import java.io.InputStream
 internal class HdPacks(private val directory: File) {
     private fun file(archive: DcrArchive) = File(directory, "hd-${archive.sha256}.zip")
 
-    fun load(archive: DcrArchive): HdPack? =
-        file(archive).takeIf { it.isFile }?.let { HdPack.read(it, archive, ::decodeImage) }
+    val setup = MovieSetup(File(directory, "games"), ::decodeImage) { staged, target ->
+        check(staged.renameTo(target)) { "Could not save ${target.name}." }
+    }
+
+    fun load(archive: DcrArchive, source: PackSource = PackSource.CUSTOM): HdPack? {
+        val path = when (source) {
+            PackSource.RECIPE -> setup.packFile(HdRecipe.forMovie(archive))
+            PackSource.CUSTOM -> file(archive).takeIf { it.isFile } ?: return null
+            PackSource.NONE -> return null
+        }
+        return HdPack.read(path, archive, ::decodeImage)
+    }
 
     fun install(input: InputStream, archive: DcrArchive, options: Enhancements): MediaState {
         val temp = File.createTempFile("pack-", ".tmp", directory)
